@@ -103,8 +103,8 @@ async function runUnitAndStaticChecks() {
   assert.equal(isVincentAdminUser({ uid: '3', email: 'vincentmwangangi28@gmail.com', isAnonymous: false, emailVerified: false }), false);
   assert.equal(isVincentAdminUser({ uid: '4', email: 'vincentmwangangi28@gmail.com', isAnonymous: false, emailVerified: true }), true);
 
-  // Sitemap parity & new Campus / Diaspora / Vibe Circles routes
-  assert.equal(CANONICAL_URLS.length, 25, 'Expected 25 canonical URLs (root + 24 subroutes)');
+  // Sitemap parity, anti-cannibalization & 31 canonical routes (root + 30 hubs)
+  assert.equal(CANONICAL_URLS.length, 31, 'Expected 31 canonical URLs (root + 30 subroutes)');
   const sitemapXml = generateSitemapXml();
   const sitemapIndexXml = generateSitemapIndexXml();
   const publicSitemap = fs.readFileSync(path.join(WORKDIR, 'public', 'sitemap.xml'), 'utf8');
@@ -112,7 +112,17 @@ async function runUnitAndStaticChecks() {
   assert.equal(publicSitemap, sitemapXml, 'public/sitemap.xml must match generateSitemapXml()');
   assert.equal(publicSitemapIndex, sitemapIndexXml, 'public/sitemap_index.xml must match generateSitemapIndexXml()');
 
-  for (const requiredPath of ['/campus-dating-kenya', '/diaspora-uk-usa-kenyans', '/vibe-circles']) {
+  for (const requiredPath of [
+    '/campus-dating-kenya',
+    '/diaspora-uk-usa-kenyans',
+    '/vibe-circles',
+    '/free-dating-kenya',
+    '/tinder-bumble-alternative-kenya',
+    '/dating-safety-kenya',
+    '/mature-dating-over-30-kenya',
+    '/swahili-coast-lamu-malindi-dating',
+    '/kenya-dating-statistics',
+  ]) {
     assert.ok(SEO_ROUTES.some((r) => r.path === requiredPath), `Missing SEO route ${requiredPath}`);
     assert.ok(sitemapXml.includes(`https://www.pendo.website${requiredPath}`), `Missing ${requiredPath} in sitemap`);
   }
@@ -131,13 +141,23 @@ async function runUnitAndStaticChecks() {
   ];
   const seenTitles = new Set<string>();
   const seenCanonicals = new Set<string>();
+  const seenH1s = new Set<string>();
   for (const { urlPath, filePath } of distHtmlPaths) {
     assert.ok(fs.existsSync(filePath), `Missing pre-rendered HTML for ${urlPath}`);
     const html = fs.readFileSync(filePath, 'utf8');
-    const h1Count = (html.match(/<h1[\s>]/gi) || []).length;
-    assert.equal(h1Count, 1, `Expected strictly 1 <h1> on ${urlPath}, found ${h1Count}`);
+    const h1Matches = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/gi) || [];
+    assert.equal(h1Matches.length, 1, `Expected strictly 1 <h1> on ${urlPath}, found ${h1Matches.length}`);
+    assert.ok(!seenH1s.has(h1Matches[0]), `Duplicate H1 found on ${urlPath}`);
+    seenH1s.add(h1Matches[0]);
+
     assert.ok(/<h2[\s>]/i.test(html), `Expected <h2> heading hierarchy on ${urlPath}`);
+    assert.ok(html.includes('ai-overview-answer'), `Expected AI Overview quick answer block on ${urlPath}`);
+    assert.ok(html.includes('dateModified'), `Expected freshness dateModified JSON-LD on ${urlPath}`);
     assert.ok(html.includes('<a href="/"'), `Expected static internal link to / on ${urlPath}`);
+
+    const mainText = (html.match(/<main[^>]*>([\s\S]*?)<\/main>/i)?.[1] || '').replace(/<[^>]+>/g, ' ').trim();
+    const wordCount = mainText.split(/\s+/).filter(Boolean).length;
+    assert.ok(wordCount >= 300, `Expected non-thin >=300 words in <main> on ${urlPath}, found ${wordCount}`);
 
     const descMatch = html.match(/<meta\s+name="description"\s+content="([^"]*)"/i);
     const decodedDesc = (descMatch?.[1] || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"');
@@ -157,7 +177,7 @@ async function runUnitAndStaticChecks() {
   }
   const nairobiHtml = fs.readFileSync(path.join(WORKDIR, 'dist', 'nairobi-dating', 'index.html'), 'utf8');
   assert.ok(nairobiHtml.includes('<noscript>') && nairobiHtml.includes('Find authentic Kenyan singles'), 'Prerender must preserve noscript fallback text');
-  console.log('   ✓ Unit, Admin Guard, Free Trust Rubric, Quiz, and 25-URL Sitemap/SSR build checks passed.');
+  console.log('   ✓ Unit, Admin Guard, Free Trust Rubric, Quiz, and 31-URL Sitemap/AI-Overview SSR build checks passed.');
 }
 
 async function runLiveServerE2E() {
@@ -218,10 +238,18 @@ async function runLiveServerE2E() {
     const appleAssocJson = (await appleAssocRes.json()) as any;
     assert.ok(JSON.stringify(appleAssocJson).includes('com.pendo.kenyandating'));
 
-    // Trailing-slash canonical 301 normalization + soft-404 protection & strict server-side Admin API guard
+    // Trailing-slash canonical 301 normalization + legacy 404 link reclamation + soft-404 protection & Admin API guard
     const trailingSlashRedirect = await httpGetRaw(`${BASE_URL}/nairobi-dating/?utm_source=test`);
     assert.equal(trailingSlashRedirect.status, 301, 'Trailing slash URLs must 301 redirect to non-trailing-slash canonical');
     assert.equal(trailingSlashRedirect.headers.location, '/nairobi-dating?utm_source=test');
+
+    const legacyMpesaRedirect = await httpGetRaw(`${BASE_URL}/mpesa`);
+    assert.equal(legacyMpesaRedirect.status, 301, '/mpesa must 301 redirect to /free-dating-kenya');
+    assert.equal(legacyMpesaRedirect.headers.location, '/free-dating-kenya');
+
+    const legacyNairobiRedirect = await httpGetRaw(`${BASE_URL}/nairobi/`);
+    assert.equal(legacyNairobiRedirect.status, 301, '/nairobi/ must 1-hop 301 redirect to /nairobi-dating');
+    assert.equal(legacyNairobiRedirect.headers.location, '/nairobi-dating');
 
     const missingPageRes = await fetch(`${BASE_URL}/this-route-does-not-exist-404`);
     assert.equal(missingPageRes.status, 404, 'Unknown paths must return real HTTP 404 instead of Soft-404 200');

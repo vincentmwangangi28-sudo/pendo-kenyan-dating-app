@@ -398,7 +398,14 @@ export const HangoutSpots: React.FC<HangoutSpotsProps> = ({ venues: initialVenue
                  <h3 className="font-extrabold text-base leading-tight flex items-center gap-1.5">
                      {venue.name}
                      {venue.mapsUri && (
-                         <a href={venue.mapsUri} target="_blank" rel="noreferrer" className="bg-white/20 p-1 rounded-full hover:bg-white/40 inline-flex transition" onClick={e => e.stopPropagation()}>
+                         <a
+                           href={venue.mapsUri}
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           aria-label={`View ${venue.name} on Google Maps`}
+                           className="bg-white/20 p-1 rounded-full hover:bg-white/40 inline-flex transition"
+                           onClick={e => e.stopPropagation()}
+                         >
                              <ExternalLink size={11} />
                          </a>
                      )}

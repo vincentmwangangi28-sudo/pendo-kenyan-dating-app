@@ -21,11 +21,27 @@ export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
   const isLoadedRef = useRef(false);
 
   useEffect(() => {
-    if (isLoadedRef.current) return;
+    const insEl = adRef.current;
+    if (
+      isLoadedRef.current ||
+      !insEl ||
+      insEl.getAttribute('data-adsbygoogle-status') ||
+      insEl.getAttribute('data-pendo-pushed')
+    ) {
+      return;
+    }
 
-    try {
-      if (typeof window !== 'undefined') {
-        // Ensure adsbygoogle script is loaded asynchronously without blocking main thread
+    const timer = window.setTimeout(() => {
+      try {
+        const target = adRef.current;
+        if (
+          isLoadedRef.current ||
+          !target ||
+          target.getAttribute('data-adsbygoogle-status') ||
+          target.getAttribute('data-pendo-pushed')
+        ) {
+          return;
+        }
         if (!document.querySelector('script[src*="adsbygoogle"]')) {
           const s = document.createElement('script');
           s.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1375386376692976";
@@ -33,13 +49,17 @@ export const AdSenseBanner: React.FC<AdSenseBannerProps> = ({
           s.crossOrigin = "anonymous";
           document.head.appendChild(s);
         }
-
-        (window.adsbygoogle = window.adsbygoogle || []).push({});
+        target.setAttribute('data-pendo-pushed', 'true');
         isLoadedRef.current = true;
+        (window.adsbygoogle = window.adsbygoogle || []).push({});
+      } catch {
+        // Ignore ad blocker or duplicate load errors gracefully
       }
-    } catch (e) {
-      // Ignore ad blocker or duplicate load errors gracefully
-    }
+    }, 50);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, []);
 
   return (

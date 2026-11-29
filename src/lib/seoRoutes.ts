@@ -27,7 +27,59 @@ export const KENYAN_VIBE_CIRCLES = [
 ] as const;
 
 export const SITE_ORIGIN = 'https://www.pendo.website';
-export const SITEMAP_LASTMOD = '2026-11-26';
+export const SITEMAP_LASTMOD = '2026-11-29';
+export const CONTENT_PUBLISHED_DATE = '2026-01-15';
+
+export const LEGACY_REDIRECT_MAP: Record<string, string> = {
+  '/home': '/',
+  '/index.html': '/',
+  '/nairobi': '/nairobi-dating',
+  '/mombasa': '/mombasa-dating',
+  '/kisumu': '/kisumu-dating',
+  '/nakuru': '/nakuru-dating',
+  '/eldoret': '/eldoret-dating',
+  '/thika': '/thika-dating',
+  '/diani': '/diani-dating',
+  '/naivasha': '/naivasha-dating',
+  '/nanyuki': '/nanyuki-dating',
+  '/nyeri': '/nyeri-dating',
+  '/machakos': '/machakos-dating',
+  '/lamu': '/swahili-coast-lamu-malindi-dating',
+  '/malindi': '/swahili-coast-lamu-malindi-dating',
+  '/watamu': '/swahili-coast-lamu-malindi-dating',
+  '/diaspora': '/kenyan-diaspora',
+  '/kilimani': '/kilimani-mums',
+  '/ben10': '/ben10-dating-kenya',
+  '/ben-10': '/ben10-dating-kenya',
+  '/wababa': '/wababa-soft-life-kenya',
+  '/soft-life': '/wababa-soft-life-kenya',
+  '/campus': '/campus-dating-kenya',
+  '/christian': '/christian-dating-kenya',
+  '/muslim': '/muslim-dating-kenya',
+  '/halal': '/muslim-dating-kenya',
+  '/marriage': '/serious-relationships-kenya',
+  '/serious-dating': '/serious-relationships-kenya',
+  '/mpesa': '/free-dating-kenya',
+  '/pricing': '/free-dating-kenya',
+  '/plans': '/free-dating-kenya',
+  '/subscribe': '/free-dating-kenya',
+  '/premium': '/free-dating-kenya',
+  '/vip': '/free-dating-kenya',
+  '/free': '/free-dating-kenya',
+  '/tinder-alternative': '/tinder-bumble-alternative-kenya',
+  '/bumble-alternative': '/tinder-bumble-alternative-kenya',
+  '/badoo-kenya': '/tinder-bumble-alternative-kenya',
+  '/safety': '/dating-safety-kenya',
+  '/trust': '/dating-safety-kenya',
+  '/ngao': '/dating-safety-kenya',
+  '/verify': '/dating-safety-kenya',
+  '/stats': '/kenya-dating-statistics',
+  '/statistics': '/kenya-dating-statistics',
+  '/report': '/kenya-dating-statistics',
+  '/over-30': '/mature-dating-over-30-kenya',
+  '/mature-dating': '/mature-dating-over-30-kenya',
+  '/sitemap': '/sitemap.xml',
+};
 
 export const SEO_ROUTES: SeoRouteConfig[] = [
   {
@@ -176,13 +228,13 @@ export const SEO_ROUTES: SeoRouteConfig[] = [
   {
     path: '/kenyan-diaspora',
     city: 'Diaspora',
-    label: 'Kenyan Diaspora',
-    h1: 'Kenyan Diaspora Dating — 3,450+ Global Singles',
-    heroSubtitle: 'Bridge the distance between London, Dallas, Dubai, Toronto, and Nairobi 100% free with verified Google Meet dates and Virtual Zawadi.',
-    title: 'Kenyan Diaspora Dating | UK, USA, UAE & Kenya — Pendo',
-    description: 'Meet 3,450+ verified Kenyan diaspora singles in London, Dallas, Dubai, Toronto, and Nairobi 100% free. Enjoy video dates and Virtual Zawadi on Pendo.',
-    keywords: 'Kenyan diaspora dating, Kenyans in UK dating, Kenyans in USA dating, Kenyans in Dubai singles, Pendo Diaspora',
-    badge: '3,450+ Diaspora Singles',
+    label: 'UAE & Homecoming Diaspora',
+    h1: 'Kenyan Diaspora Homecoming & Gulf Dating — 3,450+ Singles',
+    heroSubtitle: 'Connect Kenyans in Dubai, Doha, Riyadh, and Australia with verified matches back home 100% free via video dates and Virtual Zawadi.',
+    title: 'Kenyan Diaspora Homecoming & UAE Dating — Pendo',
+    description: 'Meet 3,450+ Kenyans in Dubai, Doha, Perth & Nairobi 100% free. Plan Kenyan homecoming dates, safe Google Meet chats & Virtual Zawadi on Pendo.',
+    keywords: 'Kenyan diaspora homecoming dating, Kenyans in Dubai singles, Kenyans in UAE dating, Kenyans in Australia dating, Pendo Diaspora',
+    badge: 'UAE · Australia · Homecoming',
     priority: '0.95',
     changefreq: 'daily'
   },
@@ -330,11 +382,11 @@ export const SEO_ROUTES: SeoRouteConfig[] = [
     path: '/diaspora-uk-usa-kenyans',
     city: 'Diaspora',
     label: 'UK & USA Kenyans',
-    h1: 'Kenyans in UK, USA & Canada — Diaspora Matchmaking',
-    heroSubtitle: 'Meet verified Kenyans living in London, Manchester, Dallas, Houston, Atlanta, and Toronto ready for serious love, video dates, and Nairobi homecomings.',
-    title: 'Kenyans in UK & USA Dating | Diaspora Singles — Pendo',
-    description: 'Connect with verified Kenyan professionals in London, Dallas, Atlanta, Toronto & UAE looking for authentic Kenyan relationships on Pendo.',
-    keywords: 'Kenyans in UK dating, Kenyans in USA singles, Kenyan diaspora marriage, Kenyans in Dallas dating, London Kenyan singles',
+    h1: 'Kenyans in UK, USA & Canada — Atlantic Singles Hub',
+    heroSubtitle: 'Meet verified Kenyans living across London, Manchester, Dallas, Houston, Atlanta, and Toronto for local coffee dates and serious love.',
+    title: 'Kenyans in UK, USA & Canada Dating — Pendo',
+    description: 'Meet verified Kenyan singles living in London, Dallas, Atlanta, and Toronto 100% free for local dates and serious courtship on Pendo.',
+    keywords: 'Kenyans in UK dating, Kenyans in USA singles, Kenyans in Dallas dating, London Kenyan singles, Toronto Kenyan dating',
     badge: 'London · Dallas · Toronto',
     priority: '0.90',
     changefreq: 'daily',
@@ -353,6 +405,84 @@ export const SEO_ROUTES: SeoRouteConfig[] = [
     priority: '0.95',
     changefreq: 'daily',
     openView: 'VIBES'
+  },
+  {
+    path: '/free-dating-kenya',
+    city: 'Nairobi',
+    label: '100% Free Dating KE',
+    h1: '100% Free Dating Site & App in Kenya — Zero Paywalls',
+    heroSubtitle: 'Enjoy unlimited swipes, free Profile Boosts, free Virtual Zawadi gifts, Voice Lounges & messaging across Kenya with zero subscriptions.',
+    title: 'Free Dating App in Kenya Without Payment — Pendo',
+    description: 'Join Kenya’s 100% free dating app with no subscriptions or hidden fees. Enjoy unlimited swipes, free boosts & verified singles on Pendo.',
+    keywords: 'free dating app Kenya, free dating site in Kenya without payment, free matchmaking Kenya, Pendo free tier',
+    badge: '100% Free Forever · KES 0',
+    priority: '0.95',
+    changefreq: 'daily'
+  },
+  {
+    path: '/tinder-bumble-alternative-kenya',
+    city: 'Nairobi',
+    label: 'Tinder & Bumble Alternative',
+    h1: 'Best Tinder & Bumble Alternative in Kenya (No Paywalls)',
+    heroSubtitle: 'Compare Pendo vs Tinder, Bumble, and Badoo in Kenya: get free boosts, anti-catfish Ngao Trust verification & local Kenyan date spots.',
+    title: 'Best Tinder & Bumble Alternative in Kenya — Pendo',
+    description: 'Looking for a better Tinder or Bumble alternative in Kenya? Switch to Pendo for 100% free boosts, selfie verification & Nairobi date spots.',
+    keywords: 'Tinder alternative Kenya, Bumble alternative Kenya, Badoo Kenya alternative, best dating app Kenya 2026',
+    badge: 'Compare Kenya Dating Apps',
+    priority: '0.90',
+    changefreq: 'weekly'
+  },
+  {
+    path: '/dating-safety-kenya',
+    city: 'Nairobi',
+    label: 'Safe Dating & Ngao Shield',
+    h1: 'Safe Dating in Kenya — Anti-Catfish & Date Check-In',
+    heroSubtitle: 'Learn how Pendo Ngao Trust Score, live camera pose verification, Google video pre-dates & emergency check-ins protect Kenyan singles.',
+    title: 'Safe Dating in Kenya | Anti-Catfish Ngao Shield — Pendo',
+    description: 'Stay safe dating online in Kenya with Pendo Ngao 0-100% Trust Score, live selfie checks, vetted coffee spots & timed date safety alerts.',
+    keywords: 'safe dating Kenya, anti catfish dating Kenya, Pendo Ngao Trust Score, live date safety check-in Kenya',
+    badge: 'Pendo Ngao Safety Standard',
+    priority: '0.95',
+    changefreq: 'weekly'
+  },
+  {
+    path: '/mature-dating-over-30-kenya',
+    city: 'Nairobi',
+    label: 'Over 30 & Mature Singles',
+    h1: 'Dating Over 30 & 40 in Kenya — Mature Singles Hub',
+    heroSubtitle: 'Connect with accomplished Kenyan professionals, single parents & mature singles aged 30–55+ across Nairobi, Mombasa & Nakuru 100% free.',
+    title: 'Mature Dating Over 30 & 40 in Kenya — Pendo',
+    description: 'Meet mature Kenyan singles aged 30, 40 and 50+ across Nairobi, Mombasa & Nakuru 100% free for respectful, verified companionship.',
+    keywords: 'mature dating Kenya, dating over 30 Kenya, over 40 singles Nairobi, Kenyan professionals dating',
+    badge: 'Ages 30–55+ Verified',
+    priority: '0.90',
+    changefreq: 'daily'
+  },
+  {
+    path: '/swahili-coast-lamu-malindi-dating',
+    city: 'Mombasa',
+    label: 'Malindi, Watamu & Lamu',
+    h1: 'Malindi, Watamu & Lamu Dating — North Coast Singles',
+    heroSubtitle: 'Meet verified coastal singles across Malindi, Watamu, Kilifi & Lamu Island for oceanfront sunsets and authentic Swahili hospitality.',
+    title: 'Malindi, Watamu & Lamu Dating | North Coast — Pendo',
+    description: 'Connect with verified singles in Malindi, Watamu, Kilifi & Lamu Island 100% free. Discover safe coastal date spots & real matches on Pendo.',
+    keywords: 'Malindi dating, Watamu singles, Lamu dating Kenya, Kilifi singles, North Coast Kenya dating',
+    badge: 'Kilifi · Malindi · Lamu',
+    priority: '0.85',
+    changefreq: 'daily'
+  },
+  {
+    path: '/kenya-dating-statistics',
+    city: 'Nairobi',
+    label: 'Kenya Dating Report 2026',
+    h1: 'Kenya Online Dating Statistics & Trust Report (2026)',
+    heroSubtitle: 'Explore 2026 insights on Kenyan urban singles hubs, mobile data saver adoption, safety check-in usage & zero-paywall matchmaking trends.',
+    title: 'Kenya Online Dating Statistics & Trust Report 2026 — Pendo',
+    description: 'Explore Pendo’s 2026 Kenya Dating Report covering regional city activity, anti-catfish verification benchmarks & free dating adoption.',
+    keywords: 'Kenya dating statistics 2026, online dating trends Kenya, Nairobi singles demographics, Pendo Kenya report',
+    badge: '2026 Research & Benchmarks',
+    priority: '0.90',
+    changefreq: 'weekly'
   }
 ];
 
@@ -563,10 +693,139 @@ export function buildFaqPageSchema(faqs: SeoFaqItem[]) {
   };
 }
 
+export interface EditorialInternalLink {
+  href: string;
+  anchorText: string;
+}
+
+export interface RouteEditorialData {
+  quickAnswerQuestion: string;
+  quickAnswerText: string;
+  editorialHeading: string;
+  editorialParagraphs: string[];
+  highlights: string[];
+  relatedLinks: EditorialInternalLink[];
+  datePublished: string;
+  dateModified: string;
+}
+
+export function getRouteEditorialData(route: SeoRouteConfig | null): RouteEditorialData {
+  if (!route) {
+    return {
+      quickAnswerQuestion: 'Which is the best 100% free verified dating app in Kenya in 2026?',
+      quickAnswerText:
+        'Pendo is a 100% free Kenyan dating and matchmaking platform built for verified singles across Nairobi, Mombasa, Kisumu, Nakuru, Eldoret, and the Diaspora. Every profile is scored with the Pendo Ngao Trust Shield (0–100%) and includes unlimited swipes, free Profile Boosts, Live Voice Lounges, and Date Safety Check-Ins.',
+      editorialHeading: 'Why Verified Kenyan Singles Choose Pendo Over Paid Dating Apps',
+      editorialParagraphs: [
+        'Unlike global dating apps that lock basic likes, boosts, and filters behind costly monthly subscriptions, Pendo keeps discovery, Virtual Zawadi gifts, Vibe Circles, and meetup RSVPs completely free across Safaricom, Airtel, and Telkom networks.',
+        'Whether you are meeting coffee-date matches in Westlands and Kilimani, exploring coastal sunset spots in Nyali and Diani, or connecting from the UK, USA, or UAE ahead of your next Nairobi trip, Pendo combines low-data performance with curated Kenyan public venues.'
+      ],
+      highlights: [
+        'Zero subscriptions or hidden M-Pesa/card paywalls — every feature is KES 0.',
+        'Pendo Ngao 0–100% Trust Score combining selfie pose verification and Google Auth.',
+        'Built-in Mobile Data Saver mode optimized for Kenyan 3G/4G/5G networks.',
+        'Curated safe public Kenyan first-date venues plus timed Date Safety Check-In.'
+      ],
+      relatedLinks: [
+        { href: '/free-dating-kenya', anchorText: 'Browse 100% Free Dating in Kenya (Zero Paywalls)' },
+        { href: '/nairobi-dating', anchorText: 'Explore Verified Nairobi Singles & Westlands Date Spots' },
+        { href: '/tinder-bumble-alternative-kenya', anchorText: 'Compare Pendo vs Tinder & Bumble in Kenya' },
+        { href: '/dating-safety-kenya', anchorText: 'Read the Pendo Ngao Anti-Catfish Safety Standard' },
+        { href: '/kenya-dating-statistics', anchorText: 'View the 2026 Kenya Online Dating Trust Report' }
+      ],
+      datePublished: CONTENT_PUBLISHED_DATE,
+      dateModified: SITEMAP_LASTMOD
+    };
+  }
+
+  const linkCatalog: Record<string, EditorialInternalLink> = {
+    '/': { href: '/', anchorText: 'Pendo Kenya Home & Full Singles Directory' },
+    '/nairobi-dating': { href: '/nairobi-dating', anchorText: 'Verified Nairobi Singles & Westlands Coffee Dates' },
+    '/mombasa-dating': { href: '/mombasa-dating', anchorText: 'Mombasa & Nyali Coastal Singles Hub' },
+    '/diani-dating': { href: '/diani-dating', anchorText: 'Diani Beach & South Coast Dating Guide' },
+    '/swahili-coast-lamu-malindi-dating': { href: '/swahili-coast-lamu-malindi-dating', anchorText: 'Malindi, Watamu & Lamu Island Singles' },
+    '/kisumu-dating': { href: '/kisumu-dating', anchorText: 'Kisumu Lakeside Dating & Dunga Hill Spots' },
+    '/nakuru-dating': { href: '/nakuru-dating', anchorText: 'Nakuru & Section 58 Singles Hub' },
+    '/eldoret-dating': { href: '/eldoret-dating', anchorText: 'Eldoret & Elgon View Singles Directory' },
+    '/thika-dating': { href: '/thika-dating', anchorText: 'Thika, Ruiru & Kiambu Road Singles' },
+    '/naivasha-dating': { href: '/naivasha-dating', anchorText: 'Naivasha & South Lake Weekend Dating' },
+    '/nanyuki-dating': { href: '/nanyuki-dating', anchorText: 'Nanyuki & Mount Kenya Singles Guide' },
+    '/nyeri-dating': { href: '/nyeri-dating', anchorText: 'Nyeri, Karatina & Central Highlands Singles' },
+    '/machakos-dating': { href: '/machakos-dating', anchorText: 'Machakos, Syokimau & Kitengela Dating' },
+    '/kenyan-diaspora': { href: '/kenyan-diaspora', anchorText: 'UAE, Gulf & Homecoming Diaspora Matchmaking' },
+    '/diaspora-uk-usa-kenyans': { href: '/diaspora-uk-usa-kenyans', anchorText: 'Kenyans in UK, USA & Canada Singles Hub' },
+    '/serious-relationships-kenya': { href: '/serious-relationships-kenya', anchorText: 'Serious Relationships & Marriage in Kenya' },
+    '/christian-dating-kenya': { href: '/christian-dating-kenya', anchorText: 'Christian Singles & Faith-First Courtship' },
+    '/muslim-dating-kenya': { href: '/muslim-dating-kenya', anchorText: 'Kenyan Muslim Singles & Halal Nikah' },
+    '/mature-dating-over-30-kenya': { href: '/mature-dating-over-30-kenya', anchorText: 'Mature Kenyan Singles Over 30 & 40' },
+    '/kilimani-mums': { href: '/kilimani-mums', anchorText: 'Kilimani Mums & Lavington Circle' },
+    '/mama-wa-harrier': { href: '/mama-wa-harrier', anchorText: 'Mama wa Harrier Kenyan Boss Ladies' },
+    '/ben10-dating-kenya': { href: '/ben10-dating-kenya', anchorText: 'Ben 10 Kenya Verified Young Gentlemen' },
+    '/wababa-soft-life-kenya': { href: '/wababa-soft-life-kenya', anchorText: 'Wababa & Soft Life Fine Dining Circle' },
+    '/campus-dating-kenya': { href: '/campus-dating-kenya', anchorText: 'Kenyan University & Campus Singles (UoN, KU, JKUAT)' },
+    '/vibe-circles': { href: '/vibe-circles', anchorText: 'Kenyan Vibe Circles Quiz & Safe Meetups' },
+    '/voice-lounge': { href: '/voice-lounge', anchorText: 'Live Kenyan Voice Lounges & Auntie Shosh AI' },
+    '/alika-rafiki': { href: '/alika-rafiki', anchorText: 'Alika Rafiki WhatsApp Invite & Free Boost' },
+    '/free-dating-kenya': { href: '/free-dating-kenya', anchorText: '100% Free Dating in Kenya (Zero Paywalls)' },
+    '/tinder-bumble-alternative-kenya': { href: '/tinder-bumble-alternative-kenya', anchorText: 'Compare Pendo vs Tinder & Bumble in Kenya' },
+    '/dating-safety-kenya': { href: '/dating-safety-kenya', anchorText: 'Pendo Ngao Anti-Catfish & Live Date Safety' },
+    '/kenya-dating-statistics': { href: '/kenya-dating-statistics', anchorText: '2026 Kenya Online Dating Trust Report' },
+  };
+
+  let clusterPaths: string[] = ['/free-dating-kenya', '/dating-safety-kenya', '/nairobi-dating', '/vibe-circles'];
+  if (['/mombasa-dating', '/diani-dating', '/swahili-coast-lamu-malindi-dating'].includes(route.path)) {
+    clusterPaths = ['/mombasa-dating', '/diani-dating', '/swahili-coast-lamu-malindi-dating', '/muslim-dating-kenya'];
+  } else if (['/kilimani-mums', '/mama-wa-harrier', '/ben10-dating-kenya', '/wababa-soft-life-kenya', '/vibe-circles'].includes(route.path)) {
+    clusterPaths = ['/kilimani-mums', '/mama-wa-harrier', '/ben10-dating-kenya', '/wababa-soft-life-kenya', '/vibe-circles'];
+  } else if (['/serious-relationships-kenya', '/christian-dating-kenya', '/muslim-dating-kenya', '/mature-dating-over-30-kenya'].includes(route.path)) {
+    clusterPaths = ['/serious-relationships-kenya', '/christian-dating-kenya', '/muslim-dating-kenya', '/mature-dating-over-30-kenya'];
+  } else if (['/kenyan-diaspora', '/diaspora-uk-usa-kenyans'].includes(route.path)) {
+    clusterPaths = ['/kenyan-diaspora', '/diaspora-uk-usa-kenyans', '/nairobi-dating', '/dating-safety-kenya'];
+  } else if (['/kisumu-dating', '/nakuru-dating', '/eldoret-dating', '/naivasha-dating', '/nanyuki-dating', '/nyeri-dating', '/thika-dating', '/machakos-dating', '/campus-dating-kenya'].includes(route.path)) {
+    clusterPaths = ['/nairobi-dating', '/kisumu-dating', '/nakuru-dating', '/eldoret-dating', '/campus-dating-kenya', '/naivasha-dating'];
+  } else if (['/free-dating-kenya', '/tinder-bumble-alternative-kenya', '/dating-safety-kenya', '/kenya-dating-statistics'].includes(route.path)) {
+    clusterPaths = ['/free-dating-kenya', '/tinder-bumble-alternative-kenya', '/dating-safety-kenya', '/kenya-dating-statistics', '/nairobi-dating'];
+  }
+
+  const orderedCandidatePaths = Array.from(
+    new Set(['/', ...clusterPaths, '/free-dating-kenya', '/dating-safety-kenya', '/kenya-dating-statistics'])
+  ).filter((p) => p !== route.path);
+
+  const relatedLinks: EditorialInternalLink[] = orderedCandidatePaths
+    .slice(0, 6)
+    .map((p) => linkCatalog[p])
+    .filter(Boolean);
+
+  return {
+    quickAnswerQuestion: `How does ${route.label} work on Pendo Kenya?`,
+    quickAnswerText: `${route.heroSubtitle} On Pendo, ${route.label} members unlock unlimited matching, age and gender preference filtering, Live Date Safety Check-In, and Virtual Zawadi completely free with a transparent Pendo Ngao Trust Score (${route.badge}).`,
+    editorialHeading: `${route.city} Local Guide & ${route.label} Matchmaking Standards`,
+    editorialParagraphs: [
+      `${route.description} Profiles in the ${route.label} hub are filterable by age range, gender preference, neighborhood, spoken languages (English, Swahili, Sheng), and Pendo Ngao verification level so you avoid fake accounts.`,
+      `Before meeting in person in ${route.city}, couples can break the ice in a moderated Live Voice Lounge or schedule a Google Meet video pre-date, then share a timed Pendo Ngao Live Date Safety Check-In with trusted contacts.`
+    ],
+    highlights: [
+      `Active Hub Status: ${route.badge} with zero subscription fees.`,
+      `Targeted Discovery: Filter ${route.city} matches by age, gender preference & trust score.`,
+      'Featured Snippets & Safety: Vetted public coffee lounges and timed date check-ins.',
+      'Low-Data PWA: Toggle Data Saver anytime on Android, iOS, or desktop browsers.'
+    ],
+    relatedLinks,
+    datePublished: CONTENT_PUBLISHED_DATE,
+    dateModified: SITEMAP_LASTMOD
+  };
+}
+
 export function findSeoRouteByPathOrHash(pathname: string, hash: string): SeoRouteConfig | null {
   const cleanPath = (pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
   const directMatch = SEO_ROUTES.find(r => r.path.toLowerCase() === cleanPath);
   if (directMatch) return directMatch;
+
+  const redirectTarget = LEGACY_REDIRECT_MAP[cleanPath];
+  if (redirectTarget) {
+    const redirectedMatch = SEO_ROUTES.find(r => r.path.toLowerCase() === redirectTarget.toLowerCase());
+    if (redirectedMatch) return redirectedMatch;
+  }
 
   const combined = `${cleanPath} ${(hash || '').toLowerCase()}`;
   for (const route of SEO_ROUTES) {

@@ -23,7 +23,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../services/firebase';
 import { safeStorage } from '../services/storage';
 import { ADMIN_DISPLAY_NAME, ADMIN_EMAIL, AuthLikeUser, isVincentAdminUser } from '../src/lib/adminAuth';
-import { CANONICAL_URLS, SITE_ORIGIN, generateSitemapIndexXml, generateSitemapXml } from '../src/lib/seoRoutes';
+import { CANONICAL_URLS, LEGACY_REDIRECT_MAP, SITE_ORIGIN, generateSitemapIndexXml, generateSitemapXml } from '../src/lib/seoRoutes';
 
 interface AdminDashboardProps {
   authUser: AuthLikeUser | null;
@@ -177,6 +177,7 @@ const CHECKLIST_ITEMS = [
   { id: 'apple_store', group: 'Major Paid Stores', label: 'Build iOS Capacitor/PWABuilder package & submit to Apple App Store Connect' },
 ];
 
+const LINK_OUTREACH_BLURB = `Pendo Kenya (https://www.pendo.website/) is Kenya's 100% free, anti-catfish dating and matchmaking platform featuring the 0–100% Pendo Ngao Trust Score, Live Date Safety Check-Ins, and vetted Nairobi/Mombasa public venues. Cite our 2026 Kenya Online Dating Trust Report at https://www.pendo.website/kenya-dating-statistics or our Pendo Ngao Safety Standard at https://www.pendo.website/dating-safety-kenya with descriptive anchor text such as "Pendo Kenya Free Matchmaking" or "2026 Kenya Online Dating Trust Report".`;
 const LOCAL_ADMIN_STORAGE_KEY = 'pendo_vincent_admin_state_v1';
 
 interface CopyFieldCardProps {
@@ -713,7 +714,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="bg-white border border-slate-200 rounded-xl p-3.5">
             <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Canonical URLs</p>
             <p className="text-2xl font-black font-mono tabular-nums text-slate-900 mt-1">{CANONICAL_URLS.length}</p>
-            <p className="text-[11px] text-emerald-700 font-semibold mt-0.5">Root + 24 Kenya SEO Hubs</p>
+            <p className="text-[11px] text-emerald-700 font-semibold mt-0.5">Root + {CANONICAL_URLS.length - 1} Kenya SEO Hubs</p>
           </div>
           <div className="bg-white border border-slate-200 rounded-xl p-3.5">
             <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Free App Stores</p>
@@ -1070,7 +1071,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
                 <CopyFieldCard
                   id="full_sitemap_xml"
-                  label="Full Generated Google Sitemap XML (All 25 Canonical URLs)"
+                  label={`Full Generated Google Sitemap XML (All ${CANONICAL_URLS.length} Canonical URLs)`}
                   hint="Hosted live at /sitemap.xml with hreflang en-KE and image tags."
                   value={sitemapXml}
                   multiline
@@ -1088,7 +1089,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
               </div>
 
-              {/* All 25 URLs Inspection Batch */}
+              {/* Ahrefs Content Gap, Link Intersect & Unlinked Brand Mention Copy Kit */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                <CopyFieldCard
+                  id="backlink_outreach_kit"
+                  label="Link Intersect & Unlinked Brand Mention Outreach Kit"
+                  hint="Paste when reclaiming unlinked mentions or pitching directories & Kenyan lifestyle blogs (descriptive anchors)."
+                  value={LINK_OUTREACH_BLURB}
+                  multiline
+                  copiedId={copiedId}
+                  onCopy={handleCopy}
+                />
+                <CopyFieldCard
+                  id="legacy_redirects_map"
+                  label={`Active 301 Broken-Link & Legacy URL Redirects (${Object.keys(LEGACY_REDIRECT_MAP).length} Rules)`}
+                  hint="Reclaims guessed/broken 404 paths via clean HTTP 301 redirects."
+                  value={Object.entries(LEGACY_REDIRECT_MAP).map(([src, dest]) => `${src} -> ${dest}`).join('\n')}
+                  multiline
+                  copiedId={copiedId}
+                  onCopy={handleCopy}
+                />
+              </div>
+
+              {/* All Canonical URLs Inspection Batch */}
               <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1105,7 +1128,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedId === 'all_25_urls' ? <Check size={14} /> : <ClipboardCopy size={14} />}
-                    <span>{copiedId === 'all_25_urls' ? 'Copied All 25' : 'Copy All 25 URLs'}</span>
+                    <span>{copiedId === 'all_25_urls' ? `Copied All ${CANONICAL_URLS.length}` : `Copy All ${CANONICAL_URLS.length} URLs`}</span>
                   </button>
                 </div>
 
@@ -1366,9 +1389,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             href={store.portalUrl}
                             target="_blank"
                             rel="noopener noreferrer"
+                            aria-label={`Open ${store.name} Developer Console`}
                             className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold flex items-center gap-1 shrink-0"
                           >
-                            <span>Portal</span>
+                            <span>Open Console</span>
                             <ExternalLink size={12} />
                           </a>
                         </div>

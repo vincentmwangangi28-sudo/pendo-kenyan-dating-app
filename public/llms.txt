@@ -15,7 +15,7 @@
 - [Nanyuki & Mount Kenya Dating Hub](https://www.pendo.website/nanyuki-dating): Meet verified singles across Nanyuki and Laikipia.
 - [Nyeri Central Highlands Dating Hub](https://www.pendo.website/nyeri-dating): Verified matchmaking in Nyeri, Karatina, and Othaya.
 - [Machakos, Syokimau & Kitengela Dating Hub](https://www.pendo.website/machakos-dating): Connect with singles across Machakos, Syokimau, and Kitengela.
-- [Kenyan Diaspora Dating Hub](https://www.pendo.website/kenyan-diaspora): Connect with Kenyan singles in the UK, USA, UAE, Canada, and East Africa.
+- [Kenyan Diaspora Homecoming & UAE Dating](https://www.pendo.website/kenyan-diaspora): Connect Kenyans in Dubai, Doha, Perth & Nairobi with verified homecoming matches.
 - [Serious Relationships & Marriage in Kenya](https://www.pendo.website/serious-relationships-kenya): Intentional dating for marriage-minded Kenyan professionals.
 - [Christian Dating Kenya](https://www.pendo.website/christian-dating-kenya): Faith-centered courtship for Christian singles across Kenya.
 - [Muslim Dating & Halal Nikah Kenya](https://www.pendo.website/muslim-dating-kenya): Respectful Halal matchmaking for Kenyan Muslim singles.
@@ -26,8 +26,14 @@
 - [Ben 10 Kenya](https://www.pendo.website/ben10-dating-kenya): Verified young Kenyan gentlemen (21+) bringing fitness, energy & attentive company.
 - [Wababa & Soft Life](https://www.pendo.website/wababa-soft-life-kenya): Established gents, fine dining & Diani getaways in Runda, Karen & Westlands — 100% free access.
 - [Kenyan Campus Dating](https://www.pendo.website/campus-dating-kenya): Verified Kenyan university singles at UoN, KU, JKUAT, Strathmore & Moi.
-- [Kenyans in UK & USA](https://www.pendo.website/diaspora-uk-usa-kenyans): Diaspora matchmaking in London, Dallas, Atlanta, Toronto & UAE.
+- [Kenyans in UK, USA & Canada](https://www.pendo.website/diaspora-uk-usa-kenyans): Verified local & courtship singles in London, Dallas, Atlanta & Toronto.
 - [Kenyan Vibe Circles & Meetups](https://www.pendo.website/vibe-circles): Take the Vibe Compatibility Quiz and RSVP free to safe Kenyan meetup events.
+- [100% Free Dating Site & App in Kenya](https://www.pendo.website/free-dating-kenya): Unlimited swipes, free Profile Boosts & Virtual Zawadi with zero paywalls.
+- [Tinder & Bumble Alternative in Kenya](https://www.pendo.website/tinder-bumble-alternative-kenya): Side-by-side comparison of Pendo vs global paid dating apps in Kenya.
+- [Safe Dating & Pendo Ngao Standard](https://www.pendo.website/dating-safety-kenya): Anti-catfish Trust Score verification, Google Meet pre-dates & emergency check-ins.
+- [Mature Dating Over 30 & 40 in Kenya](https://www.pendo.website/mature-dating-over-30-kenya): Verified singles aged 30–55+ across Nairobi, Mombasa & Nakuru.
+- [Malindi, Watamu & Lamu Dating](https://www.pendo.website/swahili-coast-lamu-malindi-dating): Verified North Coast singles across Kilifi, Malindi, Watamu & Lamu Island.
+- [Kenya Online Dating Statistics & Trust Report (2026)](https://www.pendo.website/kenya-dating-statistics): Regional Kenyan dating insights, verification benchmarks & low-data adoption stats.
 
 ## Trust & Safety Architecture
 - Pendo Ngao Trust Score: Explainable 0–100 identity verification score based on Google Auth, live camera selfie pose checks, voice intro, and bio authenticity.

@@ -15,7 +15,19 @@
       ],
       "destination": "https://www.pendo.website/$1",
       "permanent": true
-    }
+    },
+    { "source": "/nairobi", "destination": "/nairobi-dating", "permanent": true },
+    { "source": "/mombasa", "destination": "/mombasa-dating", "permanent": true },
+    { "source": "/kisumu", "destination": "/kisumu-dating", "permanent": true },
+    { "source": "/nakuru", "destination": "/nakuru-dating", "permanent": true },
+    { "source": "/eldoret", "destination": "/eldoret-dating", "permanent": true },
+    { "source": "/diaspora", "destination": "/kenyan-diaspora", "permanent": true },
+    { "source": "/mpesa", "destination": "/free-dating-kenya", "permanent": true },
+    { "source": "/pricing", "destination": "/free-dating-kenya", "permanent": true },
+    { "source": "/premium", "destination": "/free-dating-kenya", "permanent": true },
+    { "source": "/safety", "destination": "/dating-safety-kenya", "permanent": true },
+    { "source": "/stats", "destination": "/kenya-dating-statistics", "permanent": true },
+    { "source": "/tinder-alternative", "destination": "/tinder-bumble-alternative-kenya", "permanent": true }
   ],
   "rewrites": [
     {

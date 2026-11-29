@@ -4,7 +4,16 @@ import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import { SEO_ROUTES, SITE_ORIGIN, generateSitemapXml, generateSitemapIndexXml, getFaqsForRoute, buildFaqPageSchema } from './src/lib/seoRoutes';
+import {
+  SEO_ROUTES,
+  SITE_ORIGIN,
+  generateSitemapXml,
+  generateSitemapIndexXml,
+  getFaqsForRoute,
+  buildFaqPageSchema,
+  getRouteEditorialData,
+  SeoRouteConfig,
+} from './src/lib/seoRoutes';
 
 function escapeHtml(str: string): string {
   return str
@@ -12,6 +21,27 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function renderEditorialBlocks(route: SeoRouteConfig | null, faqs: ReturnType<typeof getFaqsForRoute>): string {
+  const ed = getRouteEditorialData(route);
+  const quickAnswerHtml = `<section aria-label="Quick Answer" class="ai-overview-answer" style="margin-top: 1.25rem; padding: 0.9rem; border-radius: 0.75rem; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255, 255, 255, 0.2); text-align: left; max-width: 32rem; width: 100%;"><p style="font-size: 10px; font-weight: 800; color: #fde047; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.35rem;">Updated ${escapeHtml(ed.dateModified)} · Quick Answer</p><h2 style="font-size: 0.95rem; font-weight: 800; color: #ffffff; margin-bottom: 0.35rem;">${escapeHtml(ed.quickAnswerQuestion)}</h2><p style="font-size: 12px; color: #f1f5f9; line-height: 1.55;">${escapeHtml(ed.quickAnswerText)}</p></section>`;
+
+  const deepGuideHtml = `<article aria-label="${escapeHtml(ed.editorialHeading)}" style="margin-top: 1rem; padding: 0.9rem; border-radius: 0.75rem; background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(255, 255, 255, 0.14); text-align: left; max-width: 32rem; width: 100%;"><h2 style="font-size: 0.95rem; font-weight: 800; color: #fde047; margin-bottom: 0.45rem;">${escapeHtml(ed.editorialHeading)}</h2>${ed.editorialParagraphs
+    .map((p) => `<p style="font-size: 12px; color: #e2e8f0; line-height: 1.6; margin-bottom: 0.5rem;">${escapeHtml(p)}</p>`)
+    .join('')}<h3 style="font-size: 0.8rem; font-weight: 800; color: #ffffff; margin: 0.5rem 0 0.3rem;">Key Matchmaking &amp; Safety Highlights</h3><ul style="padding-left: 1.1rem; margin: 0; font-size: 11px; color: #cbd5e1; line-height: 1.5;">${ed.highlights
+    .map((h) => `<li style="margin-bottom: 0.2rem;">${escapeHtml(h)}</li>`)
+    .join('')}</ul></article>`;
+
+  const contextualLinksHtml = `<aside aria-label="Recommended Kenyan Dating Guides" style="margin-top: 1rem; padding: 0.85rem; border-radius: 0.75rem; background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255, 255, 255, 0.14); text-align: left; max-width: 32rem; width: 100%;"><h2 style="font-size: 0.85rem; font-weight: 800; color: #ffffff; margin-bottom: 0.4rem;">Recommended Kenyan &amp; Diaspora Guides</h2><ul style="padding-left: 1.1rem; margin: 0; font-size: 11px; line-height: 1.6;">${ed.relatedLinks
+    .map((l) => `<li><a href="${l.href}" style="color: #fde047; font-weight: 700; text-decoration: underline;">${escapeHtml(l.anchorText)}</a></li>`)
+    .join('')}</ul></aside>`;
+
+  const faqHtml = `<section aria-label="Frequently Asked Questions" style="margin-top: 1rem; text-align: left; max-width: 32rem; width: 100%; font-size: 11px; color: #e2e8f0;"><h2 style="font-size: 0.95rem; font-weight: 800; color: #ffffff; margin-bottom: 0.5rem;">Frequently Asked Questions</h2>${faqs
+    .map((f) => `<details style="margin-bottom: 0.5rem;"><summary style="font-weight: 700; color: #ffffff;">${escapeHtml(f.question)}</summary><p style="margin-top: 0.25rem;">${escapeHtml(f.answer)}</p></details>`)
+    .join('')}</section>`;
+
+  return `${quickAnswerHtml}\n          ${deepGuideHtml}\n          ${contextualLinksHtml}\n          ${faqHtml}`;
 }
 
 function seoPrerenderPlugin(): Plugin {
@@ -29,25 +59,20 @@ function seoPrerenderPlugin(): Plugin {
       fs.writeFileSync(path.join(distDir, 'sitemap.xml'), generateSitemapXml(), 'utf-8');
       fs.writeFileSync(path.join(distDir, 'sitemap_index.xml'), generateSitemapIndexXml(), 'utf-8');
 
-      // 2. Build crawlable internal link nav & visible root FAQ section for static HTML bots (Googlebot / Bingbot)
-      const crawlableNav = `<nav aria-label="Kenyan &amp; Diaspora Dating Routes" style="margin-top: 1.5rem; display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; max-width: 32rem;"><a href="/" style="color: #fde047; font-size: 11px; font-weight: 700; text-decoration: underline;">Pendo Kenya Home</a>${SEO_ROUTES.map(
-        r => `<a href="${r.path}" style="color: #fde047; font-size: 11px; font-weight: 700; text-decoration: underline;">${escapeHtml(r.label)}</a>`
+      // 2. Build crawlable internal link nav with descriptive anchors
+      const crawlableNav = `<nav aria-label="Kenyan &amp; Diaspora Dating Routes" style="margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; max-width: 36rem;"><a href="/" style="color: #fde047; font-size: 11px; font-weight: 700; text-decoration: underline;">Pendo Kenya Home</a>${SEO_ROUTES.map(
+        (r) => `<a href="${r.path}" style="color: #fde047; font-size: 11px; font-weight: 700; text-decoration: underline;">${escapeHtml(r.label)}</a>`
       ).join('')}</nav>`;
 
-      const renderVisibleFaqSection = (faqs: ReturnType<typeof getFaqsForRoute>) =>
-        `<section aria-label="Frequently Asked Questions" style="margin-top: 1rem; text-align: left; max-width: 24rem; width: 100%; font-size: 11px; color: #e2e8f0;"><h2 style="font-size: 0.95rem; font-weight: 800; color: #ffffff; margin-bottom: 0.5rem;">Frequently Asked Questions</h2>${faqs
-          .map(f => `<details style="margin-bottom: 0.5rem;"><summary style="font-weight: 700; color: #ffffff;">${escapeHtml(f.question)}</summary><p style="margin-top: 0.25rem;">${escapeHtml(f.answer)}</p></details>`)
-          .join('')}</section>`;
-
-      const rootHtmlWithoutFaq = template.replace(
+      const rootBase = template.replace(
         /<div style="width: 1\.5rem; height: 1\.5rem;[^"]*"><\/div>/,
         (match) => `${match}\n          ${crawlableNav}`
       );
-      const rootHtmlWithFaq = rootHtmlWithoutFaq.replace(
+      const rootHtml = rootBase.replace(
         /(<nav aria-label="Kenyan &amp; Diaspora Dating Routes"[\s\S]*?<\/nav>)/,
-        `$1\n          ${renderVisibleFaqSection(getFaqsForRoute(null))}`
+        `$1\n          ${renderEditorialBlocks(null, getFaqsForRoute(null))}`
       );
-      fs.writeFileSync(indexHtmlPath, rootHtmlWithFaq, 'utf-8');
+      fs.writeFileSync(indexHtmlPath, rootHtml, 'utf-8');
 
       for (const route of SEO_ROUTES) {
         const slug = route.path.replace(/^\/+/, '');
@@ -65,19 +90,19 @@ function seoPrerenderPlugin(): Plugin {
           '@type': 'BreadcrumbList',
           itemListElement: [
             { '@type': 'ListItem', position: 1, name: 'Pendo Kenya', item: `${SITE_ORIGIN}/` },
-            { '@type': 'ListItem', position: 2, name: route.label, item: canonicalUrl }
-          ]
+            { '@type': 'ListItem', position: 2, name: route.label, item: canonicalUrl },
+          ],
         })}</script>`;
 
         const routeFaqs = getFaqsForRoute(route);
         const routeFaqJsonLd = `<script id="pendo-faq-schema" type="application/ld+json">${JSON.stringify({
           '@context': 'https://schema.org',
-          ...buildFaqPageSchema(routeFaqs)
+          ...buildFaqPageSchema(routeFaqs),
         })}</script>`;
 
-        const visibleFaqHtml = renderVisibleFaqSection(routeFaqs);
+        const routeEditorialHtml = renderEditorialBlocks(route, routeFaqs);
 
-        let html = rootHtmlWithoutFaq
+        const html = rootBase
           .replace(/<title>[\s\S]*?<\/title>/, `<title>${safeTitle}</title>`)
           .replace(
             /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/,
@@ -124,8 +149,12 @@ function seoPrerenderPlugin(): Plugin {
             `<meta name="twitter:description" content="${safeDesc}" />`
           )
           .replace(
-            /"url":\s*"https:\/\/www\.pendo\.website\/"/,
+            /"url":\s*"https:\/\/www\.pendo\.website\/"/g,
             `"url": "${canonicalUrl}"`
+          )
+          .replace(
+            /"@id":\s*"https:\/\/www\.pendo\.website\/#webpage"/,
+            `"@id": "${canonicalUrl}#webpage"`
           )
           .replace(
             /<script id="pendo-faq-schema" type="application\/ld\+json">[\s\S]*?<\/script>/,
@@ -145,14 +174,14 @@ function seoPrerenderPlugin(): Plugin {
           )
           .replace(
             /(<nav aria-label="Kenyan &amp; Diaspora Dating Routes"[\s\S]*?<\/nav>)/,
-            `$1\n          ${visibleFaqHtml}`
+            `$1\n          ${routeEditorialHtml}`
           );
 
         const routeDir = path.join(distDir, slug);
         fs.mkdirSync(routeDir, { recursive: true });
         fs.writeFileSync(path.join(routeDir, 'index.html'), html, 'utf-8');
       }
-      console.log(`[SEO Prerender] Generated sitemap.xml + sitemap_index.xml + ${SEO_ROUTES.length} static route HTML pages in dist/`);
+      console.log(`[SEO Prerender] Generated sitemap.xml + sitemap_index.xml + ${SEO_ROUTES.length} enriched static route HTML pages in dist/`);
     },
   };
 }

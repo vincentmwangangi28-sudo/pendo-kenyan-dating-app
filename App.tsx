@@ -6,7 +6,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { AdSenseBanner } from './components/AdSenseBanner';
 import { calculateTrustScore } from './src/lib/trustScore';
 import { isVincentAdminUser } from './src/lib/adminAuth';
-import { SEO_ROUTES, SeoRouteConfig, findSeoRouteByPathOrHash, getFaqsForRoute, buildFaqPageSchema, KENYAN_VIBE_CIRCLES } from './src/lib/seoRoutes';
+import { SEO_ROUTES, SeoRouteConfig, findSeoRouteByPathOrHash, getFaqsForRoute, buildFaqPageSchema, getRouteEditorialData, KENYAN_VIBE_CIRCLES } from './src/lib/seoRoutes';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { Heart, MessageCircle, User as UserIcon, Flame, MapPin, Mic, Loader2, Video, Phone, Shield, CheckCircle2, ShieldCheck, Sparkles, Globe, Check, WifiOff, Share2, Bell, Users, Gauge, Zap, Lock } from 'lucide-react';
@@ -2329,6 +2329,72 @@ const App: React.FC = () => {
                   </div>
                 </nav>
               </section>
+
+              {/* AI Overview Quick Answer, Editorial Guide & Descriptive Internal Links */}
+              {(() => {
+                const editorial = getRouteEditorialData(activeSeoRoute);
+                return (
+                  <section aria-label="Quick Answer and Dating Guide" className="ai-overview-answer bg-slate-900/90 backdrop-blur-md rounded-2xl p-4 border border-white/20 text-left mt-4 space-y-3">
+                    <div>
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                        Updated {editorial.dateModified} · Quick Answer
+                      </p>
+                      <h2 className="text-xs font-black text-white mt-0.5 leading-snug">
+                        {editorial.quickAnswerQuestion}
+                      </h2>
+                      <p className="text-[11px] text-slate-200 mt-1 leading-relaxed">
+                        {editorial.quickAnswerText}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-white/10 space-y-1.5">
+                      <h3 className="text-[11px] font-extrabold text-amber-200">
+                        {editorial.editorialHeading}
+                      </h3>
+                      {editorial.editorialParagraphs.map((para, pIdx) => (
+                        <p key={pIdx} className="text-[10px] text-slate-200 leading-relaxed">
+                          {para}
+                        </p>
+                      ))}
+                      <ul className="list-disc list-inside space-y-0.5 text-[10px] text-slate-300 pt-0.5">
+                        {editorial.highlights.map((bullet, bIdx) => (
+                          <li key={bIdx}>{bullet}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="pt-2 border-t border-white/10">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 mb-1.5">
+                        Recommended Kenyan &amp; Diaspora Guides
+                      </p>
+                      <ul className="space-y-1">
+                        {editorial.relatedLinks.map((link) => (
+                          <li key={link.href}>
+                            <a
+                              href={link.href}
+                              onClick={(e) => {
+                                const targetRoute = SEO_ROUTES.find(r => r.path === link.href);
+                                if (targetRoute) {
+                                  handleNavigateSeoRoute(targetRoute, e);
+                                } else {
+                                  e.preventDefault();
+                                  setActiveSeoRoute(null);
+                                  setSelectedLandingVibe('All Vibes');
+                                  try { window.history.pushState({}, '', '/'); } catch {}
+                                  applySeoRouteMetadata(null, selectedLandingCity);
+                                }
+                              }}
+                              className="text-[11px] font-bold text-amber-200 hover:text-white underline leading-snug inline-block"
+                            >
+                              {link.anchorText}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* Kenyan & Diaspora Dating FAQ (Matches FAQPage JSON-LD for Google Featured Snippets) */}
               <section aria-label="Frequently Asked Questions" className="bg-slate-900/90 backdrop-blur-md rounded-2xl p-4 border border-white/20 text-left mt-4 space-y-2.5">

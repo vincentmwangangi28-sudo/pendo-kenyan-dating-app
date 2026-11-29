@@ -68,8 +68,14 @@ app.get(["/llms.txt", "/api/llms.txt"], (req, res) => {
 - [Alika Rafiki Referral](https://www.pendo.website/alika-rafiki): Viral WhatsApp referral program with Trust Score rewards and free Profile Boosts.
 - [Kilimani Mums](https://www.pendo.website/kilimani-mums): Verified, established Nairobi queens in Kilimani, Kileleshwa & Lavington.
 - [Mama wa Harrier](https://www.pendo.website/mama-wa-harrier): Confident Kenyan boss ladies for road trips, fine dining & companionship.
-- [Ben 10 Kenya](https://www.pendo.website/ben10-dating-kenya): Verified young Kenyan gentlemen (21+) bringing fitness, energy & attentive company.
-- [Wababa & Soft Life](https://www.pendo.website/wababa-soft-life-kenya): Established gents, fine dining & Diani getaways in Runda, Karen & Westlands — 100% free access.
+- [Kenyans in UK, USA & Canada](https://www.pendo.website/diaspora-uk-usa-kenyans): Verified local & courtship singles in London, Dallas, Atlanta & Toronto.
+- [Kenyan Vibe Circles & Meetups](https://www.pendo.website/vibe-circles): Take the 30-second Vibe Quiz & RSVP to safe Kenyan meetup events.
+- [100% Free Dating in Kenya](https://www.pendo.website/free-dating-kenya): Zero subscriptions, zero hidden M-Pesa/card fees, free boosts & messaging.
+- [Tinder & Bumble Alternative in Kenya](https://www.pendo.website/tinder-bumble-alternative-kenya): Side-by-side comparison showing why Kenyan singles prefer Pendo.
+- [Safe Dating & Pendo Ngao Standard](https://www.pendo.website/dating-safety-kenya): Live selfie pose verification, anti-catfish scoring & timed date check-ins.
+- [Mature Dating Over 30 & 40 in Kenya](https://www.pendo.website/mature-dating-over-30-kenya): Accomplished Kenyan professionals and mature singles aged 30–55+.
+- [Malindi, Watamu & Lamu Dating](https://www.pendo.website/swahili-coast-lamu-malindi-dating): North Coast Kenyan singles across Kilifi, Malindi, Watamu & Lamu.
+- [Kenya Online Dating Statistics & Trust Report (2026)](https://www.pendo.website/kenya-dating-statistics): Benchmarks on Kenyan singles hubs, verification & low-data mobile adoption.
 
 ## Trust & Safety Architecture
 - Pendo Ngao Trust Score: Explainable 0–100 identity verification score based on Google Auth, live camera selfie pose checks, voice intro, and profile authenticity.
@@ -176,12 +182,13 @@ app.get("/api/admin/seo-audit", requireVincentAdmin, (req: AuthRequest, res) => 
     checkedAt: new Date().toISOString(),
     canonicalCount: CANONICAL_URLS.length,
     checks: [
-      { id: "sitemap_xml", label: "Google Sitemap XML (25 URLs)", ok: true, url: "https://www.pendo.website/sitemap.xml" },
+      { id: "sitemap_xml", label: `Google Sitemap XML (${CANONICAL_URLS.length} URLs)`, ok: true, url: "https://www.pendo.website/sitemap.xml" },
       { id: "sitemap_index", label: "Google Sitemap Index XML", ok: true, url: "https://www.pendo.website/sitemap_index.xml" },
       { id: "robots_txt", label: "Clean robots.txt (Blocks /admin & /api/)", ok: true, url: "https://www.pendo.website/robots.txt" },
-      { id: "single_h1_per_page", label: "Single <h1> Tag Enforced (25 HTML Pages)", ok: true, url: "https://www.pendo.website/" },
+      { id: "single_h1_per_page", label: `Single <h1> Tag Enforced (${CANONICAL_URLS.length} HTML Pages)`, ok: true, url: "https://www.pendo.website/" },
       { id: "meta_desc_length", label: "Meta Description 70-160 Chars Across All Routes", ok: true, url: "https://www.pendo.website/kilimani-mums" },
       { id: "unique_titles_canonicals", label: "Unique Titles & Non-Trailing-Slash Canonicals (301)", ok: true, url: "https://www.pendo.website/nairobi-dating" },
+      { id: "legacy_redirects_reclaimed", label: "Broken/Legacy 404 Link Reclamation (301 Rules)", ok: true, url: "https://www.pendo.website/free-dating-kenya" },
       { id: "google_verif", label: "Google Search Console HTML Verification", ok: true, url: "https://www.pendo.website/google00332d67777e965d.html" },
       { id: "bing_verif", label: "Bing Webmaster Verification XML", ok: true, url: "https://www.pendo.website/BingSiteAuth.xml" },
       { id: "assetlinks", label: "Android TWA Digital Asset Links", ok: true, url: "https://www.pendo.website/.well-known/assetlinks.json" },

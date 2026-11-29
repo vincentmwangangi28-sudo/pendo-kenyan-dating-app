@@ -865,6 +865,7 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                           href={meet.meetingUri} 
                           target="_blank" 
                           rel="noopener noreferrer"
+                          aria-label={meet.recipientName ? `Open Google Meet date with ${meet.recipientName}` : 'Open Google Meet session'}
                           className="p-1.5 bg-purple-50 text-purple-700 hover:bg-purple-100 rounded"
                         >
                           <ExternalLink size={12} />

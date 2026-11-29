@@ -4,7 +4,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://www.pendo.website/</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.00</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/" />
@@ -17,7 +17,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/nairobi-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nairobi-dating" />
@@ -30,7 +30,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/mombasa-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/mombasa-dating" />
@@ -43,20 +43,20 @@
   </url>
   <url>
     <loc>https://www.pendo.website/kenyan-diaspora</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kenyan-diaspora" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/kenyan-diaspora" />
     <image:image>
       <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kenyan Diaspora Dating — 3,450+ Global Singles</image:title>
-      <image:caption>Meet 3,450+ verified Kenyan diaspora singles in London, Dallas, Dubai, Toronto, and Nairobi 100% free. Enjoy video dates and Virtual Zawadi on Pendo.</image:caption>
+      <image:title>Kenyan Diaspora Homecoming &amp; Gulf Dating — 3,450+ Singles</image:title>
+      <image:caption>Meet 3,450+ Kenyans in Dubai, Doha, Perth &amp; Nairobi 100% free. Plan Kenyan homecoming dates, safe Google Meet chats &amp; Virtual Zawadi on Pendo.</image:caption>
     </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/vibe-circles</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/vibe-circles" />
@@ -68,8 +68,34 @@
     </image:image>
   </url>
   <url>
+    <loc>https://www.pendo.website/free-dating-kenya</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.95</priority>
+    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/free-dating-kenya" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/free-dating-kenya" />
+    <image:image>
+      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
+      <image:title>100% Free Dating Site &amp; App in Kenya — Zero Paywalls</image:title>
+      <image:caption>Join Kenya’s 100% free dating app with no subscriptions or hidden fees. Enjoy unlimited swipes, free boosts &amp; verified singles on Pendo.</image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/dating-safety-kenya</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/dating-safety-kenya" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/dating-safety-kenya" />
+    <image:image>
+      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
+      <image:title>Safe Dating in Kenya — Anti-Catfish &amp; Date Check-In</image:title>
+      <image:caption>Stay safe dating online in Kenya with Pendo Ngao 0-100% Trust Score, live selfie checks, vetted coffee spots &amp; timed date safety alerts.</image:caption>
+    </image:image>
+  </url>
+  <url>
     <loc>https://www.pendo.website/kisumu-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kisumu-dating" />
@@ -82,7 +108,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/nakuru-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nakuru-dating" />
@@ -95,7 +121,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/eldoret-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/eldoret-dating" />
@@ -108,7 +134,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/serious-relationships-kenya</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/serious-relationships-kenya" />
@@ -121,7 +147,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/christian-dating-kenya</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/christian-dating-kenya" />
@@ -134,7 +160,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/muslim-dating-kenya</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/muslim-dating-kenya" />
@@ -147,7 +173,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/voice-lounge</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>always</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/voice-lounge" />
@@ -160,7 +186,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/kilimani-mums</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kilimani-mums" />
@@ -173,7 +199,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/mama-wa-harrier</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/mama-wa-harrier" />
@@ -186,7 +212,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/ben10-dating-kenya</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/ben10-dating-kenya" />
@@ -199,7 +225,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/wababa-soft-life-kenya</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/wababa-soft-life-kenya" />
@@ -212,7 +238,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/campus-dating-kenya</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/campus-dating-kenya" />
@@ -225,20 +251,59 @@
   </url>
   <url>
     <loc>https://www.pendo.website/diaspora-uk-usa-kenyans</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/diaspora-uk-usa-kenyans" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/diaspora-uk-usa-kenyans" />
     <image:image>
       <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kenyans in UK, USA &amp; Canada — Diaspora Matchmaking</image:title>
-      <image:caption>Connect with verified Kenyan professionals in London, Dallas, Atlanta, Toronto &amp; UAE looking for authentic Kenyan relationships on Pendo.</image:caption>
+      <image:title>Kenyans in UK, USA &amp; Canada — Atlantic Singles Hub</image:title>
+      <image:caption>Meet verified Kenyan singles living in London, Dallas, Atlanta, and Toronto 100% free for local dates and serious courtship on Pendo.</image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/tinder-bumble-alternative-kenya</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.90</priority>
+    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/tinder-bumble-alternative-kenya" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/tinder-bumble-alternative-kenya" />
+    <image:image>
+      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
+      <image:title>Best Tinder &amp; Bumble Alternative in Kenya (No Paywalls)</image:title>
+      <image:caption>Looking for a better Tinder or Bumble alternative in Kenya? Switch to Pendo for 100% free boosts, selfie verification &amp; Nairobi date spots.</image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/mature-dating-over-30-kenya</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.90</priority>
+    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/mature-dating-over-30-kenya" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/mature-dating-over-30-kenya" />
+    <image:image>
+      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
+      <image:title>Dating Over 30 &amp; 40 in Kenya — Mature Singles Hub</image:title>
+      <image:caption>Meet mature Kenyan singles aged 30, 40 and 50+ across Nairobi, Mombasa &amp; Nakuru 100% free for respectful, verified companionship.</image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/kenya-dating-statistics</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.90</priority>
+    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kenya-dating-statistics" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/kenya-dating-statistics" />
+    <image:image>
+      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
+      <image:title>Kenya Online Dating Statistics &amp; Trust Report (2026)</image:title>
+      <image:caption>Explore Pendo’s 2026 Kenya Dating Report covering regional city activity, anti-catfish verification benchmarks &amp; free dating adoption.</image:caption>
     </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/thika-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/thika-dating" />
@@ -251,7 +316,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/diani-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/diani-dating" />
@@ -264,7 +329,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/naivasha-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/naivasha-dating" />
@@ -277,7 +342,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/nanyuki-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nanyuki-dating" />
@@ -290,7 +355,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/nyeri-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nyeri-dating" />
@@ -303,7 +368,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/machakos-dating</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/machakos-dating" />
@@ -316,7 +381,7 @@
   </url>
   <url>
     <loc>https://www.pendo.website/alika-rafiki</loc>
-    <lastmod>2026-11-26</lastmod>
+    <lastmod>2026-11-29</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
     <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/alika-rafiki" />
@@ -325,6 +390,19 @@
       <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
       <image:title>Alika Rafiki — Free Pendo Boost &amp; Trust Score</image:title>
       <image:caption>Share Pendo with your friends on WhatsApp to earn +10% Ngao Trust Score and unlock a free 30-minute Profile Boost in Kenya.</image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/swahili-coast-lamu-malindi-dating</loc>
+    <lastmod>2026-11-29</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/swahili-coast-lamu-malindi-dating" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/swahili-coast-lamu-malindi-dating" />
+    <image:image>
+      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
+      <image:title>Malindi, Watamu &amp; Lamu Dating — North Coast Singles</image:title>
+      <image:caption>Connect with verified singles in Malindi, Watamu, Kilifi &amp; Lamu Island 100% free. Discover safe coastal date spots &amp; real matches on Pendo.</image:caption>
     </image:image>
   </url>
 </urlset>

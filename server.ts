@@ -7,7 +7,7 @@ import { createServer as createViteServer } from "vite";
 import { requireAuth, requireVincentAdmin, AuthRequest } from "./src/middleware/auth.ts";
 import { getOrCreateUser } from "./src/db/users.ts";
 import * as geminiServer from "./services/geminiServerService.ts";
-import { CANONICAL_URLS, SEO_ROUTES, generateSitemapXml, generateSitemapIndexXml } from "./src/lib/seoRoutes.ts";
+import { CANONICAL_URLS, LEGACY_REDIRECT_MAP, SEO_ROUTES, generateSitemapXml, generateSitemapIndexXml } from "./src/lib/seoRoutes.ts";
 import {
   listVibeMeetups,
   toggleVibeMeetupRsvp,
@@ -96,21 +96,25 @@ async function startServer() {
       req.path.length > 1 && req.path.endsWith("/") && !req.path.startsWith("/api/")
         ? req.path.replace(/\/+$/, "")
         : req.path;
+    const legacyTarget =
+      req.method === "GET" && !req.path.startsWith("/api/")
+        ? LEGACY_REDIRECT_MAP[normalizedReqPath.toLowerCase()]
+        : undefined;
+    const canonicalDestPath = legacyTarget || normalizedReqPath;
     const querySuffix = req.originalUrl.includes("?")
       ? req.originalUrl.slice(req.originalUrl.indexOf("?"))
       : "";
 
     if (host === "pendo.website" && !isVerificationPath) {
-      return res.redirect(301, `https://www.pendo.website${normalizedReqPath}${querySuffix}`);
+      return res.redirect(301, `https://www.pendo.website${canonicalDestPath}${querySuffix}`);
     }
 
     if (
       req.method === "GET" &&
-      req.path.length > 1 &&
-      req.path.endsWith("/") &&
-      !req.path.startsWith("/api/")
+      !req.path.startsWith("/api/") &&
+      (legacyTarget || (req.path.length > 1 && req.path.endsWith("/")))
     ) {
-      return res.redirect(301, `${normalizedReqPath}${querySuffix}`);
+      return res.redirect(301, `${canonicalDestPath}${querySuffix}`);
     }
 
     if (req.path === "/admin" || req.path.startsWith("/api/")) {
@@ -471,12 +475,13 @@ async function startServer() {
       checkedAt: new Date().toISOString(),
       canonicalCount: CANONICAL_URLS.length,
       checks: [
-        { id: "sitemap_xml", label: "Google Sitemap XML (25 URLs)", ok: publicSitemapSynced, url: "https://www.pendo.website/sitemap.xml" },
+        { id: "sitemap_xml", label: `Google Sitemap XML (${CANONICAL_URLS.length} URLs)`, ok: publicSitemapSynced, url: "https://www.pendo.website/sitemap.xml" },
         { id: "sitemap_index", label: "Google Sitemap Index XML", ok: fs.existsSync(path.join(publicDir, "sitemap_index.xml")), url: "https://www.pendo.website/sitemap_index.xml" },
         { id: "robots_txt", label: "Clean robots.txt (No Invalid Directives, Blocks /admin)", ok: !robotsTxt.includes("Agentmap:") && robotsTxt.includes("Disallow: /admin"), url: "https://www.pendo.website/robots.txt" },
         { id: "single_h1_per_page", label: `Single <h1> Tag Enforced (${htmlFiles.length} HTML Pages)`, ok: singleH1AllPages, url: "https://www.pendo.website/" },
         { id: "meta_desc_length", label: "Meta Description 70-160 Chars Across All Routes", ok: metaDescLengthOk, url: "https://www.pendo.website/kilimani-mums" },
         { id: "unique_titles_canonicals", label: "Unique Titles & Non-Trailing-Slash Canonicals (301)", ok: uniqueTitlesAndCanonicals, url: "https://www.pendo.website/nairobi-dating" },
+        { id: "legacy_redirects_reclaimed", label: `Broken/Legacy 404 Link Reclamation (${Object.keys(LEGACY_REDIRECT_MAP).length} 301 Rules)`, ok: Object.keys(LEGACY_REDIRECT_MAP).length >= 30, url: "https://www.pendo.website/free-dating-kenya" },
         { id: "google_verif", label: "Google Search Console HTML Verification", ok: googleVerifExists, url: "https://www.pendo.website/google00332d67777e965d.html" },
         { id: "bing_verif", label: "Bing Webmaster Verification XML", ok: bingVerifExists, url: "https://www.pendo.website/BingSiteAuth.xml" },
         { id: "assetlinks", label: "Android TWA Digital Asset Links", ok: assetLinksExists, url: "https://www.pendo.website/.well-known/assetlinks.json" },
