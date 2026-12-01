@@ -40,14 +40,15 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
       title="Sign in securely using your Google Account"
     >
       {isLoading ? (
-        <div className="flex items-center gap-2.5">
-          <Loader2 className="w-5 h-5 animate-spin text-rose-500" />
-          <span className="font-medium text-slate-700">Connecting Google...</span>
-        </div>
+        <span className="inline-flex items-center gap-2.5">
+          <Loader2 className="w-5 h-5 animate-spin text-rose-600" aria-hidden="true" />
+          <span className="font-medium text-slate-800">Connecting Google...</span>
+        </span>
       ) : (
-        <div className="flex items-center justify-center gap-3 w-full">
+        <span className="inline-flex items-center justify-center gap-3 w-full">
           {/* Official Google 4-Color G Logo SVG */}
           <svg
+            aria-hidden="true"
             className={variant === 'compact' ? 'w-4 h-4 flex-shrink-0' : 'w-5 h-5 flex-shrink-0'}
             viewBox="0 0 24 24"
             xmlns="http://www.w3.org/2000/svg"
@@ -70,7 +71,7 @@ export const GoogleAuthButton: React.FC<GoogleAuthButtonProps> = ({
             />
           </svg>
           <span className="font-semibold tracking-tight">{text}</span>
-        </div>
+        </span>
       )}
     </button>
   );

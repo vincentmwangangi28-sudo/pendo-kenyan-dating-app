@@ -1,17 +1,70 @@
 User-agent: Googlebot
 Allow: /
+Allow: /assets/
 Disallow: /api/
 Disallow: /admin
 
 User-agent: Googlebot-Image
 Allow: /
 
+User-agent: Googlebot-Mobile
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
 User-agent: Google-InspectionTool
+Allow: /
+Allow: /assets/
+Disallow: /api/
+Disallow: /admin
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: GoogleOther
 Allow: /
 Disallow: /api/
 Disallow: /admin
 
 User-agent: Bingbot
+Allow: /
+Allow: /assets/
+Disallow: /api/
+Disallow: /admin
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: Applebot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: DuckDuckBot
 Allow: /
 Disallow: /api/
 Disallow: /admin
@@ -24,10 +77,19 @@ User-agent: AhrefsSiteAudit
 Allow: /
 Disallow: /admin
 
+User-agent: SemrushBot
+Allow: /
+Disallow: /admin
+
 User-agent: *
 Allow: /
+Allow: /assets/
 Disallow: /api/
 Disallow: /admin
 
-Sitemap: https://www.pendo.website/sitemap.xml
 Sitemap: https://www.pendo.website/sitemap_index.xml
+Sitemap: https://www.pendo.website/sitemap.xml
+Sitemap: https://www.pendo.website/sitemaps/cities.xml
+Sitemap: https://www.pendo.website/sitemaps/diaspora.xml
+Sitemap: https://www.pendo.website/sitemaps/communities.xml
+Sitemap: https://www.pendo.website/sitemaps/guides.xml

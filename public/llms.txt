@@ -34,8 +34,22 @@
 - [Mature Dating Over 30 & 40 in Kenya](https://www.pendo.website/mature-dating-over-30-kenya): Verified singles aged 30–55+ across Nairobi, Mombasa & Nakuru.
 - [Malindi, Watamu & Lamu Dating](https://www.pendo.website/swahili-coast-lamu-malindi-dating): Verified North Coast singles across Kilifi, Malindi, Watamu & Lamu Island.
 - [Kenya Online Dating Statistics & Trust Report (2026)](https://www.pendo.website/kenya-dating-statistics): Regional Kenyan dating insights, verification benchmarks & low-data adoption stats.
+- [Westlands, Kilimani & Karen Dating](https://www.pendo.website/westlands-kilimani-karen-dating): Upscale verified Nairobi singles in Westlands, Kilimani, Lavington & Karen.
+- [Kakamega, Bungoma & Western Kenya Dating](https://www.pendo.website/western-kenya-kakamega-bungoma-dating): Verified singles in Kakamega, Bungoma, Kitale & Busia.
+- [Single Parents Dating in Kenya](https://www.pendo.website/single-parents-dating-kenya): Respectful matchmaking for Kenyan single mums and single dads.
+- [Kenya Online Dating Guide & Tips](https://www.pendo.website/online-dating-tips-kenya): Sheng & Swahili icebreakers, best Nairobi coffee date spots & anti-catfish tips.
+- [Kenyan Professional Singles](https://www.pendo.website/kenyan-professional-singles): Verified Kenyan doctors, engineers, advocates & tech professionals.
+- [Safe Alternative to Kenyan WhatsApp Dating Groups](https://www.pendo.website/whatsapp-dating-groups-kenya-alternative): Selfie-verified Vibe Circles with zero phone-number leaks.
 
 ## Trust & Safety Architecture
 - Pendo Ngao Trust Score: Explainable 0–100 identity verification score based on Google Auth, live camera selfie pose checks, voice intro, and bio authenticity.
 - Live Date Safety Check-in: Real-time emergency check-in sharing trusted contact emergency numbers and venue details.
 - 100% Free Forever: Unlimited matching, Profile Boosts, free Virtual Zawadi gifts (Chai, Dawa, Nyama Choma), Hangout Spot table invites, and Vibe Circle Meetups at zero cost.
+
+## XML Sitemaps
+- https://www.pendo.website/sitemap_index.xml
+- https://www.pendo.website/sitemap.xml
+- https://www.pendo.website/sitemaps/cities.xml
+- https://www.pendo.website/sitemaps/diaspora.xml
+- https://www.pendo.website/sitemaps/communities.xml
+- https://www.pendo.website/sitemaps/guides.xml

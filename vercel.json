@@ -6,7 +6,7 @@
   "trailingSlash": false,
   "redirects": [
     {
-      "source": "/((?!cguyxqk3krxuvjeesrp67h8cmz7cvvmn\\.txt|8zvbpmffgtwz251x44qqw5h5ugnvyyva\\.txt|robots\\.txt|sitemap\\.xml|sitemap_index\\.xml|\\.well-known/).*)",
+      "source": "/((?!cguyxqk3krxuvjeesrp67h8cmz7cvvmn\\.txt|8zvbpmffgtwz251x44qqw5h5ugnvyyva\\.txt|robots\\.txt|sitemap\\.xml|sitemap_index\\.xml|sitemap-.*\\.xml|sitemaps/|\\.well-known/).*)",
       "has": [
         {
           "type": "host",
@@ -35,7 +35,15 @@
       "destination": "/api"
     },
     {
-      "source": "/((?!api|\\.well-known|llms\\.txt|ai-catalog\\.json|robots\\.txt|sitemap\\.xml|sitemap_index\\.xml|manifest\\.webmanifest|sw\\.js|registerSW\\.js|workbox-.*\\.js|cguyxqk3krxuvjeesrp67h8cmz7cvvmn\\.txt|8zvbpmffgtwz251x44qqw5h5ugnvyyva\\.txt|BingSiteAuth\\.xml|bingsiteauth\\.xml|google00332d67777e965d\\.html|assets/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2|xml|txt|json|webmanifest)).*)",
+      "source": "/sitemaps/(.*)",
+      "destination": "/api"
+    },
+    {
+      "source": "/(sitemap\\.xml|sitemap_index\\.xml|sitemap-.*\\.xml)",
+      "destination": "/api"
+    },
+    {
+      "source": "/((?!api|\\.well-known|llms\\.txt|ai-catalog\\.json|robots\\.txt|sitemaps|sitemap\\.xml|sitemap_index\\.xml|sitemap-.*\\.xml|manifest\\.webmanifest|sw\\.js|registerSW\\.js|workbox-.*\\.js|cguyxqk3krxuvjeesrp67h8cmz7cvvmn\\.txt|8zvbpmffgtwz251x44qqw5h5ugnvyyva\\.txt|BingSiteAuth\\.xml|bingsiteauth\\.xml|google00332d67777e965d\\.html|assets/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2|xml|txt|json|webmanifest)).*)",
       "destination": "/index.html"
     }
   ],
@@ -50,7 +58,7 @@
       ]
     },
     {
-      "source": "/(sitemap\\.xml|sitemap_index\\.xml|BingSiteAuth\\.xml|bingsiteauth\\.xml)",
+      "source": "/(sitemap\\.xml|sitemap_index\\.xml|sitemap-.*\\.xml|sitemaps/.*\\.xml|BingSiteAuth\\.xml|bingsiteauth\\.xml)",
       "headers": [
         {
           "key": "Content-Type",
@@ -124,11 +132,20 @@
       ]
     },
     {
+      "source": "/boot-shim\\.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
       "source": "/(.*)\\.(png|jpg|jpeg|gif|svg|ico|webp|woff2|txt|xml|json)",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=86400, stale-while-revalidate=604800"
+          "value": "public, max-age=2592000, stale-while-revalidate=604800"
         }
       ]
     },
@@ -154,6 +171,10 @@
         {
           "key": "Cross-Origin-Opener-Policy",
           "value": "same-origin-allow-popups"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' https://pagead2.googlesyndication.com https://partner.googleadservices.com https://tpc.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://analytics.ahrefs.com https://accounts.google.com https://www.gstatic.com https://maps.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' https: wss:; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://*.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://*.adtrafficquality.google https://*.safeframe.googlesyndication.com; object-src 'none'; base-uri 'self';"
         }
       ]
     }

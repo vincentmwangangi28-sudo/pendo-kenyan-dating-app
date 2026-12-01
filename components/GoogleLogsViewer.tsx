@@ -160,11 +160,13 @@ export const GoogleLogsViewer: React.FC<GoogleLogsViewerProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg transition-colors"
+            aria-label="Close Google Logging Console"
+            className="p-1.5 text-slate-300 hover:text-white rounded-lg transition-colors"
             title="Close Console"
           >
-            <X size={20} />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 
@@ -241,9 +243,10 @@ export const GoogleLogsViewer: React.FC<GoogleLogsViewerProps> = ({
               {/* Search & Filter Bar */}
               <div className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
                 <div className="relative flex-1 min-w-[200px]">
-                  <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                  <Search size={14} className="absolute left-3 top-2.5 text-slate-400" aria-hidden="true" />
                   <input
                     type="text"
+                    aria-label="Search Google auth logs"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     placeholder="Search logs by keyword, email, UID, or error..."
@@ -251,8 +254,10 @@ export const GoogleLogsViewer: React.FC<GoogleLogsViewerProps> = ({
                   />
                   {searchTerm && (
                     <button
+                      type="button"
+                      aria-label="Clear log search"
                       onClick={() => setSearchTerm('')}
-                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 text-xs"
+                      className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-700 text-xs"
                     >
                       ×
                     </button>
@@ -261,6 +266,7 @@ export const GoogleLogsViewer: React.FC<GoogleLogsViewerProps> = ({
 
                 {/* Level Filter */}
                 <select
+                  aria-label="Filter logs by level"
                   value={filterLevel}
                   onChange={(e) => setFilterLevel(e.target.value as any)}
                   className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
@@ -275,6 +281,7 @@ export const GoogleLogsViewer: React.FC<GoogleLogsViewerProps> = ({
 
                 {/* Category Filter */}
                 <select
+                  aria-label="Filter logs by category"
                   value={filterCategory}
                   onChange={(e) => setFilterCategory(e.target.value as any)}
                   className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 font-medium"
@@ -321,19 +328,21 @@ export const GoogleLogsViewer: React.FC<GoogleLogsViewerProps> = ({
                         <div className="flex items-center gap-2 text-[11px] text-slate-400">
                           <span>{entry.timeFormatted}</span>
                           <button
+                            type="button"
+                            aria-label="Copy log entry"
                             onClick={() =>
                               handleCopySingle(
                                 entry.id,
                                 JSON.stringify(entry, null, 2)
                               )
                             }
-                            className="text-slate-400 hover:text-slate-700 p-0.5"
+                            className="text-slate-500 hover:text-slate-700 p-0.5"
                             title="Copy log entry"
                           >
                             {copiedId === entry.id ? (
-                              <Check size={12} className="text-emerald-600" />
+                              <Check size={12} className="text-emerald-600" aria-hidden="true" />
                             ) : (
-                              <Copy size={12} />
+                              <Copy size={12} aria-hidden="true" />
                             )}
                           </button>
                         </div>

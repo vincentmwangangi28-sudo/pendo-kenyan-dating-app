@@ -1,408 +1,225 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://www.pendo.website/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.00</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Pendo — Kenya&apos;s #1 Dating &amp; Matchmaking App</image:title>
-      <image:caption>Verified Kenyan singles across Nairobi, Mombasa, Kisumu, Nakuru, Eldoret &amp; Diaspora</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/nairobi-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nairobi-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/nairobi-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Nairobi Dating — Meet 6,840+ Verified Singles</image:title>
-      <image:caption>Meet 6,840+ verified Nairobi singles in Westlands, Kilimani, and Karen 100% free. Enjoy safe coffee dates, voice lounges, and Virtual Zawadi on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/mombasa-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/mombasa-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/mombasa-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Mombasa Dating — Meet 2,410+ Coastal Singles</image:title>
-      <image:caption>Connect with 2,410+ verified singles in Mombasa, Nyali, Bamburi, and Kizingo. Experience Swahili romance and safe coastal dates on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/kenyan-diaspora</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kenyan-diaspora" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/kenyan-diaspora" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kenyan Diaspora Homecoming &amp; Gulf Dating — 3,450+ Singles</image:title>
-      <image:caption>Meet 3,450+ Kenyans in Dubai, Doha, Perth &amp; Nairobi 100% free. Plan Kenyan homecoming dates, safe Google Meet chats &amp; Virtual Zawadi on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/vibe-circles</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/vibe-circles" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/vibe-circles" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kenyan Vibe Circles — Lounges, Quizzes &amp; Meetups</image:title>
-      <image:caption>Join gated Kenyan Vibe Circles including Kilimani Mums, Mama wa Harrier, Ben 10 &amp; Wababa. Take the Vibe Quiz and RSVP to safe meetups on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/free-dating-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.95</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/free-dating-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/free-dating-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>100% Free Dating Site &amp; App in Kenya — Zero Paywalls</image:title>
-      <image:caption>Join Kenya’s 100% free dating app with no subscriptions or hidden fees. Enjoy unlimited swipes, free boosts &amp; verified singles on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/dating-safety-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.95</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/dating-safety-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/dating-safety-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Safe Dating in Kenya — Anti-Catfish &amp; Date Check-In</image:title>
-      <image:caption>Stay safe dating online in Kenya with Pendo Ngao 0-100% Trust Score, live selfie checks, vetted coffee spots &amp; timed date safety alerts.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/kisumu-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kisumu-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/kisumu-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kisumu Dating — Meet 1,590+ Lakeside Singles</image:title>
-      <image:caption>Discover 1,590+ verified singles in Kisumu, Milimani, and Dunga Hill. Connect for lakeside dates, voice lounges, and real relationships on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/nakuru-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nakuru-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/nakuru-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Nakuru Dating — Meet 1,280+ Rift Valley Singles</image:title>
-      <image:caption>Join 1,280+ verified singles in Nakuru, Section 58, and Milimani. Find authentic Rift Valley relationships and safe date spots on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/eldoret-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/eldoret-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/eldoret-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Eldoret Dating — Meet 1,120+ Highland Singles</image:title>
-      <image:caption>Meet 1,120+ verified singles in Eldoret, Elgon View, and Pioneer. Enjoy Highland matchmaking, voice lounges, and safe video dates on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/serious-relationships-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/serious-relationships-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/serious-relationships-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Serious Relationships &amp; Marriage in Kenya</image:title>
-      <image:caption>Looking for a serious relationship or marriage partner in Kenya? Connect with ID-verified, intentional Kenyan professionals on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/christian-dating-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/christian-dating-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/christian-dating-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Christian Dating Kenya — Faith-First Singles</image:title>
-      <image:caption>Meet verified Christian singles across Kenya for faith-centered courtship, church hangouts, and marriage-minded connections on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/muslim-dating-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/muslim-dating-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/muslim-dating-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Muslim Dating &amp; Halal Nikah in Kenya</image:title>
-      <image:caption>Connect with respectful, verified Kenyan Muslim singles in Mombasa, Nairobi, and the Coast for intentional Halal courtship and Nikah.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/voice-lounge</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>always</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/voice-lounge" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/voice-lounge" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Live Kenyan Voice Lounges &amp; Auntie Shosh</image:title>
-      <image:caption>Join live audio dating lounges and speak with Auntie Shosh AI for Sheng icebreakers, dating advice, and voice speed dating on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/kilimani-mums</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kilimani-mums" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/kilimani-mums" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kilimani Mums — Nairobi Queens &amp; Companionship</image:title>
-      <image:caption>Meet verified Kilimani Mums and established Nairobi queens in Kilimani, Kileleshwa &amp; Lavington 100% free for loyalty and soft-life dates.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/mama-wa-harrier</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/mama-wa-harrier" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/mama-wa-harrier" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Mama wa Harrier — Kenyan Boss Ladies &amp; Vibes</image:title>
-      <image:caption>Connect with verified Mama wa Harrier boss ladies across Nairobi, Mombasa &amp; Nakuru for luxurious road trips, brunch dates, and genuine companionship.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/ben10-dating-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/ben10-dating-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/ben10-dating-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Ben 10 Kenya — Charming Young Kings &amp; Vibes</image:title>
-      <image:caption>Connect with verified Ben 10 young Kenyan gentlemen in Nairobi, Mombasa &amp; Kisumu bringing fitness, style, and attentive companionship on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/wababa-soft-life-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/wababa-soft-life-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/wababa-soft-life-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Wababa &amp; Soft Life — Free Kenyan Matchmaking</image:title>
-      <image:caption>Meet established Kenyan Wababa and Soft Life singles in Runda, Karen &amp; Westlands 100% free for fine dinners, Diani trips &amp; Virtual Zawadi.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/campus-dating-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/campus-dating-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/campus-dating-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kenyan Campus Dating — UoN, KU, JKUAT &amp; Strathmore</image:title>
-      <image:caption>Meet verified Kenyan university singles from UoN, Kenyatta University, JKUAT, Strathmore, Moi &amp; Egerton with Ngao Trust Shield on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/diaspora-uk-usa-kenyans</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/diaspora-uk-usa-kenyans" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/diaspora-uk-usa-kenyans" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kenyans in UK, USA &amp; Canada — Atlantic Singles Hub</image:title>
-      <image:caption>Meet verified Kenyan singles living in London, Dallas, Atlanta, and Toronto 100% free for local dates and serious courtship on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/tinder-bumble-alternative-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/tinder-bumble-alternative-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/tinder-bumble-alternative-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Best Tinder &amp; Bumble Alternative in Kenya (No Paywalls)</image:title>
-      <image:caption>Looking for a better Tinder or Bumble alternative in Kenya? Switch to Pendo for 100% free boosts, selfie verification &amp; Nairobi date spots.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/mature-dating-over-30-kenya</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/mature-dating-over-30-kenya" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/mature-dating-over-30-kenya" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Dating Over 30 &amp; 40 in Kenya — Mature Singles Hub</image:title>
-      <image:caption>Meet mature Kenyan singles aged 30, 40 and 50+ across Nairobi, Mombasa &amp; Nakuru 100% free for respectful, verified companionship.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/kenya-dating-statistics</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.90</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/kenya-dating-statistics" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/kenya-dating-statistics" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Kenya Online Dating Statistics &amp; Trust Report (2026)</image:title>
-      <image:caption>Explore Pendo’s 2026 Kenya Dating Report covering regional city activity, anti-catfish verification benchmarks &amp; free dating adoption.</image:caption>
-    </image:image>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/westlands-kilimani-karen-dating</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.90</priority>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/kenyan-professional-singles</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.90</priority>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/whatsapp-dating-groups-kenya-alternative</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.90</priority>
   </url>
   <url>
     <loc>https://www.pendo.website/thika-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/thika-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/thika-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Thika &amp; Kiambu Dating — 980+ Verified Singles</image:title>
-      <image:caption>Connect with 980+ verified singles across Thika, Ruiru, Juja, and Kiambu Road. Discover safe date spots and authentic relationships on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/diani-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/diani-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/diani-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Diani &amp; South Coast Dating — 840+ Singles</image:title>
-      <image:caption>Meet 840+ verified singles in Diani Beach, Ukunda, and Kwale. Enjoy coastal sundowners, beach lounges, and verified matchmaking on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/naivasha-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/naivasha-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/naivasha-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Naivasha Dating — Meet 760+ Lakeside Singles</image:title>
-      <image:caption>Meet 760+ verified singles in Naivasha, Moi South Lake Road, and Karagita. Connect for weekend safaris, lakeside dates, and romance on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/nanyuki-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nanyuki-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/nanyuki-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Nanyuki &amp; Mt Kenya Dating — 690+ Singles</image:title>
-      <image:caption>Discover 690+ verified singles in Nanyuki, Timau, and Laikipia. Connect over scenic Mount Kenya dates and verified matchmaking on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/nyeri-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/nyeri-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/nyeri-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Nyeri &amp; Central Kenya Dating — 720+ Singles</image:title>
-      <image:caption>Meet 720+ verified singles in Nyeri, Karatina, and Othaya. Build meaningful relationships with Pendo Ngao Trust Shield verification today.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/machakos-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/machakos-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/machakos-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Machakos &amp; Syokimau Dating — 890+ Singles</image:title>
-      <image:caption>Connect with 890+ verified singles in Machakos, Syokimau, Athi River, and Kitengela. Enjoy safe dates and intentional matchmaking on Pendo.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/alika-rafiki</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/alika-rafiki" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/alika-rafiki" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Alika Rafiki — Free Pendo Boost &amp; Trust Score</image:title>
-      <image:caption>Share Pendo with your friends on WhatsApp to earn +10% Ngao Trust Score and unlock a free 30-minute Profile Boost in Kenya.</image:caption>
-    </image:image>
   </url>
   <url>
     <loc>https://www.pendo.website/swahili-coast-lamu-malindi-dating</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-01</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="https://www.pendo.website/swahili-coast-lamu-malindi-dating" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://www.pendo.website/swahili-coast-lamu-malindi-dating" />
-    <image:image>
-      <image:loc>https://www.pendo.website/pwa-512x512.png</image:loc>
-      <image:title>Malindi, Watamu &amp; Lamu Dating — North Coast Singles</image:title>
-      <image:caption>Connect with verified singles in Malindi, Watamu, Kilifi &amp; Lamu Island 100% free. Discover safe coastal date spots &amp; real matches on Pendo.</image:caption>
-    </image:image>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/western-kenya-kakamega-bungoma-dating</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/single-parents-dating-kenya</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.pendo.website/online-dating-tips-kenya</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
   </url>
 </urlset>

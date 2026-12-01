@@ -8,7 +8,12 @@ import {
   SEO_ROUTES,
   SITE_ORIGIN,
   generateSitemapXml,
+  generateCitiesSitemapXml,
+  generateDiasporaSitemapXml,
+  generateCommunitiesSitemapXml,
+  generateGuidesSitemapXml,
   generateSitemapIndexXml,
+  generateRobotsTxt,
   getFaqsForRoute,
   buildFaqPageSchema,
   getRouteEditorialData,
@@ -55,9 +60,29 @@ function seoPrerenderPlugin(): Plugin {
 
       const template = fs.readFileSync(indexHtmlPath, 'utf-8');
 
-      // 1. Always emit up-to-date Google Sitemap XML + Sitemap Index XML
-      fs.writeFileSync(path.join(distDir, 'sitemap.xml'), generateSitemapXml(), 'utf-8');
-      fs.writeFileSync(path.join(distDir, 'sitemap_index.xml'), generateSitemapIndexXml(), 'utf-8');
+      // 1. Always emit up-to-date Google Sitemaps, Sitemap Index, dynamic /sitemaps/* & robots.txt
+      const sitemapsDir = path.join(distDir, 'sitemaps');
+      fs.mkdirSync(sitemapsDir, { recursive: true });
+      const sitemapXml = generateSitemapXml();
+      const citiesXml = generateCitiesSitemapXml();
+      const diasporaXml = generateDiasporaSitemapXml();
+      const communitiesXml = generateCommunitiesSitemapXml();
+      const guidesXml = generateGuidesSitemapXml();
+      const indexXml = generateSitemapIndexXml();
+
+      fs.writeFileSync(path.join(distDir, 'robots.txt'), generateRobotsTxt(), 'utf-8');
+      fs.writeFileSync(path.join(distDir, 'sitemap.xml'), sitemapXml, 'utf-8');
+      fs.writeFileSync(path.join(distDir, 'sitemap_index.xml'), indexXml, 'utf-8');
+      fs.writeFileSync(path.join(distDir, 'sitemap-cities.xml'), citiesXml, 'utf-8');
+      fs.writeFileSync(path.join(distDir, 'sitemap-diaspora.xml'), diasporaXml, 'utf-8');
+      fs.writeFileSync(path.join(distDir, 'sitemap-communities.xml'), communitiesXml, 'utf-8');
+      fs.writeFileSync(path.join(distDir, 'sitemap-guides.xml'), guidesXml, 'utf-8');
+      fs.writeFileSync(path.join(sitemapsDir, 'master.xml'), sitemapXml, 'utf-8');
+      fs.writeFileSync(path.join(sitemapsDir, 'index.xml'), indexXml, 'utf-8');
+      fs.writeFileSync(path.join(sitemapsDir, 'cities.xml'), citiesXml, 'utf-8');
+      fs.writeFileSync(path.join(sitemapsDir, 'diaspora.xml'), diasporaXml, 'utf-8');
+      fs.writeFileSync(path.join(sitemapsDir, 'communities.xml'), communitiesXml, 'utf-8');
+      fs.writeFileSync(path.join(sitemapsDir, 'guides.xml'), guidesXml, 'utf-8');
 
       // 2. Build crawlable internal link nav with descriptive anchors
       const crawlableNav = `<nav aria-label="Kenyan &amp; Diaspora Dating Routes" style="margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; max-width: 36rem;"><a href="/" style="color: #fde047; font-size: 11px; font-weight: 700; text-decoration: underline;">Pendo Kenya Home</a>${SEO_ROUTES.map(
@@ -181,7 +206,7 @@ function seoPrerenderPlugin(): Plugin {
         fs.mkdirSync(routeDir, { recursive: true });
         fs.writeFileSync(path.join(routeDir, 'index.html'), html, 'utf-8');
       }
-      console.log(`[SEO Prerender] Generated sitemap.xml + sitemap_index.xml + ${SEO_ROUTES.length} enriched static route HTML pages in dist/`);
+      console.log(`[SEO Prerender] Generated robots.txt + 4 XML sitemaps + ${SEO_ROUTES.length} enriched static route HTML pages in dist/`);
     },
   };
 }
@@ -198,6 +223,7 @@ export default defineConfig({
         tailwindcss(),
         seoPrerenderPlugin(),
         VitePWA({
+          injectRegister: 'script',
           registerType: 'autoUpdate',
           includeAssets: ['favicon.png', 'apple-touch-icon.png', 'icon.svg'],
           manifest: {
@@ -205,7 +231,7 @@ export default defineConfig({
             name: "Pendo | Kenya's #1 Dating & Matchmaking App",
             short_name: 'Pendo',
             description: 'Find authentic Kenyan singles for real relationships. Connect with verified matches through voice lounges and safe video dates on Pendo.',
-            theme_color: '#e11d48',
+            theme_color: '#be123c',
             background_color: '#faf8f5',
             display: 'standalone',
             start_url: '/',
@@ -236,6 +262,7 @@ export default defineConfig({
             navigateFallbackDenylist: [
               /^\/api\//,
               /^\/\.well-known\//,
+              /^\/sitemaps\//i,
               /^\/sitemap.*\.xml$/i,
               /^\/robots\.txt$/i,
               /^\/llms\.txt$/i,
@@ -291,15 +318,19 @@ export default defineConfig({
             ],
           },
           devOptions: {
-            enabled: true,
+            enabled: false,
             type: 'module',
           },
         }),
       ],
+      esbuild: {
+        drop: ['debugger'],
+      },
       build: {
         target: 'esnext',
         minify: 'esbuild',
-        sourcemap: true,
+        cssMinify: 'esbuild',
+        sourcemap: false,
         cssCodeSplit: true,
         rollupOptions: {
           output: {

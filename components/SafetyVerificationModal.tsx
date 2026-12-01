@@ -442,10 +442,11 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                    <label htmlFor="safety-match-name" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                       Who are you meeting?
                     </label>
                     <input
+                      id="safety-match-name"
                       type="text"
                       value={matchName}
                       onChange={(e) => setMatchName(e.target.value)}
@@ -455,10 +456,11 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                    <label htmlFor="safety-venue-select" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                       Verified Safe Public Venue
                     </label>
                     <select
+                      id="safety-venue-select"
                       value={venueName}
                       onChange={(e) => setVenueName(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white outline-none focus:border-slate-900"
@@ -471,10 +473,11 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      <label htmlFor="safety-emergency-name" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                         Trusted Contact Name
                       </label>
                       <input
+                        id="safety-emergency-name"
                         type="text"
                         value={emergencyName}
                         onChange={(e) => setEmergencyName(e.target.value)}
@@ -483,10 +486,11 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      <label htmlFor="safety-emergency-phone" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                         Contact Phone (KE)
                       </label>
                       <input
+                        id="safety-emergency-phone"
                         type="tel"
                         value={emergencyPhone}
                         onChange={(e) => setEmergencyPhone(e.target.value)}
@@ -497,10 +501,11 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-                      <Clock size={11} className="inline mr-1" /> Check-In Timer
+                    <label htmlFor="safety-duration-select" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      <Clock size={11} className="inline mr-1" aria-hidden="true" /> Check-In Timer
                     </label>
                     <select
+                      id="safety-duration-select"
                       value={durationMins}
                       onChange={(e) => setDurationMins(Number(e.target.value))}
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-900 bg-white outline-none"

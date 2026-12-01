@@ -613,18 +613,20 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
       <div className="bg-white p-4 shadow-sm flex items-center justify-between sticky top-0 z-20 border-b border-rose-50 animate-fade-in" id="meet-hub-header">
         <div className="flex items-center gap-3">
           <button 
+            type="button"
             onClick={onBack}
+            aria-label="Back from VidDate Hub"
             className="p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors"
             id="btn-back-from-meethub"
           >
-            <ArrowLeft size={18} />
+            <ArrowLeft size={18} aria-hidden="true" />
           </button>
           <div className="leading-none">
             <h1 className="text-lg font-extrabold text-slate-800 flex items-center gap-1.5">
-              <Video className="text-purple-600 w-5 h-5 fill-purple-100" />
+              <Video className="text-purple-600 w-5 h-5 fill-purple-100" aria-hidden="true" />
               VidDate Hub
             </h1>
-            <p className="text-[10px] text-slate-400 mt-0.5 font-bold uppercase tracking-wider">Ultimate Video Lounge</p>
+            <p className="text-[10px] text-slate-600 mt-0.5 font-bold uppercase tracking-wider">Ultimate Video Lounge</p>
           </div>
         </div>
         
@@ -781,23 +783,27 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                         <input 
                           type="text" 
                           readOnly 
+                          aria-label="Meet lobby URL"
                           value={activeMeetUrl} 
                           className="text-xs text-slate-700 flex-1 truncate outline-none font-mono"
                         />
                         <button
+                          type="button"
                           onClick={() => handleCopyLink(activeMeetUrl, 'sub-create-link')}
-                          className="p-1 hover:bg-slate-50 border border-slate-100 rounded text-slate-500 hover:text-slate-800 transition"
+                          aria-label="Copy Meet lobby link"
+                          className="p-1 hover:bg-slate-50 border border-slate-100 rounded text-slate-600 hover:text-slate-800 transition"
                           title="Copy Link"
                         >
-                          {copiedId === 'sub-create-link' ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                          {copiedId === 'sub-create-link' ? <Check size={13} className="text-emerald-600" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
                         </button>
                       </div>
 
                       {chats.length > 0 && (
                         <div className="space-y-1.5">
-                          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Quick Share Destination</label>
+                          <label htmlFor="meethub-quick-share-select" className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block">Quick Share Destination</label>
                           <div className="flex gap-2">
                             <select 
+                              id="meethub-quick-share-select"
                               value={selectedChatId} 
                               onChange={(e) => setSelectedChatId(e.target.value)}
                               className="flex-1 bg-white border border-slate-200 p-2 rounded-xl text-xs text-slate-700 outline-none"
@@ -807,6 +813,7 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                               ))}
                             </select>
                             <button
+                              type="button"
                               onClick={() => handleShareWithChat(activeMeetUrl, 'sub-create-link')}
                               className="bg-purple-600 hover:bg-purple-700 text-white px-3.5 py-1 rounded-xl text-xs font-bold shrink-0 flex items-center justify-center"
                             >
@@ -855,11 +862,13 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
+                          type="button"
                           onClick={() => handleCopyLink(meet.meetingUri, meet.id)}
-                          className="p-1.5 hover:bg-slate-50 rounded"
+                          aria-label={meet.recipientName ? `Copy Meet link for ${meet.recipientName}` : 'Copy saved Meet link'}
+                          className="p-1.5 hover:bg-slate-50 rounded text-slate-600"
                           title="Copy link"
                         >
-                          {copiedId === meet.id ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                          {copiedId === meet.id ? <Check size={12} className="text-emerald-600" aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
                         </button>
                         <a 
                           href={meet.meetingUri} 
@@ -909,8 +918,9 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
               <form onSubmit={handleScheduleSubmit} className="space-y-3" id="frm-sched-meet">
                 {/* 1. Partner Selection */}
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Target Match Chat</label>
+                  <label htmlFor="meethub-sched-match" className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block mb-1">Target Match Chat</label>
                   <select
+                    id="meethub-sched-match"
                     value={schedMatchId}
                     onChange={(e) => {
                       setSchedMatchId(e.target.value);
@@ -930,8 +940,9 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
                 {/* 2. Date & Time Picker */}
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Date & Time Selection</label>
+                  <label htmlFor="meethub-sched-datetime" className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block mb-1">Date & Time Selection</label>
                   <input
+                    id="meethub-sched-datetime"
                     type="datetime-local"
                     value={schedDateTime}
                     onChange={(e) => setSchedDateTime(e.target.value)}
@@ -942,8 +953,9 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
                 {/* 3. Theme Preset Select */}
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Choose Date Theme Activity</label>
+                  <label htmlFor="meethub-sched-theme" className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block mb-1">Choose Date Theme Activity</label>
                   <select
+                    id="meethub-sched-theme"
                     value={schedTheme}
                     onChange={(e) => {
                       setSchedTheme(e.target.value);
@@ -961,8 +973,10 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
                 {/* 4. Optional Meet Link Sync */}
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1 flex items-center justify-between">
-                    <span>Google Meet URI Link (Optional)</span>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="meethub-sched-uri" className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block">
+                      Google Meet URI Link (Optional)
+                    </label>
                     {activeMeetUrl && !schedCreatedUrl && (
                       <button 
                         type="button" 
@@ -972,8 +986,9 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                         Insert generated link
                       </button>
                     )}
-                  </label>
+                  </div>
                   <input
+                    id="meethub-sched-uri"
                     type="url"
                     placeholder="https://meet.google.com/abc-defg-hij"
                     value={schedCreatedUrl || ''}
@@ -987,7 +1002,7 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                   type="submit"
                   className="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-2.5 rounded-xl text-xs shadow-md shadow-purple-50 flex items-center justify-center gap-1"
                 >
-                  <Calendar size={14} />
+                  <Calendar size={14} aria-hidden="true" />
                   Schedule Video Date
                 </button>
               </form>
@@ -995,10 +1010,10 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
             {/* List of active schedules */}
             <div className="space-y-3" id="active-schedules-list">
-              <span className="text-[10px] uppercase font-bold tracking-widest text-slate-500 block">Dynamic Sched Counters ({scheduledDates.length})</span>
+              <span className="text-[10px] uppercase font-bold tracking-widest text-slate-600 block">Dynamic Sched Counters ({scheduledDates.length})</span>
 
               {scheduledDates.length === 0 ? (
-                <div className="bg-white border border-slate-100 rounded-[20px] p-5 text-center text-slate-400 text-xs font-bold leading-normal">
+                <div className="bg-white border border-slate-100 rounded-[20px] p-5 text-center text-slate-500 text-xs font-bold leading-normal">
                   No upcoming virtual dates configured inside Pendo. Use the scheduler inputs above!
                 </div>
               ) : (
@@ -1008,11 +1023,13 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                     return (
                       <div key={sched.id} className="bg-white border border-purple-50 p-4 rounded-3xl space-y-2 shadow-xs relative">
                         <button
+                          type="button"
                           onClick={() => handleDeleteSchedule(sched.id)}
-                          className="absolute top-4 right-4 text-slate-300 hover:text-rose-500 transition-colors"
+                          aria-label={`Delete scheduled virtual date with ${sched.matchName}`}
+                          className="absolute top-4 right-4 text-slate-500 hover:text-rose-600 transition-colors"
                           title="Delete Appointment"
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={15} aria-hidden="true" />
                         </button>
 
                         <div className="flex items-center gap-1.5 font-extrabold text-xs text-slate-800 bg-purple-50/50 p-1 rounded-lg shrink-0 inline-flex px-2 text-purple-800">
@@ -1071,6 +1088,7 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
               <div className="space-y-2">
                 <select
+                  aria-label="Select match for custom date plan"
                   value={selectedAgendaMatch}
                   onChange={(e) => setSelectedAgendaMatch(e.target.value)}
                   className="w-full bg-white border border-purple-100 p-2 rounded-xl text-xs text-slate-700 outline-none"
@@ -1081,6 +1099,7 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                 </select>
 
                 <select
+                  aria-label="Select theme for custom date plan"
                   value={selectedAgendaTheme}
                   onChange={(e) => setSelectedAgendaTheme(e.target.value)}
                   className="w-full bg-white border border-purple-100 p-2 rounded-xl text-xs text-slate-700 outline-none"
@@ -1278,10 +1297,11 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
               <div className="space-y-3.5">
                 {/* 1. Chat Partner Selector */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                  <label htmlFor="fare-shield-match" className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                     Select Match / Guest
                   </label>
                   <select
+                    id="fare-shield-match"
                     value={fareShieldMatchId}
                     onChange={(e) => setFareShieldMatchId(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-purple-500"
@@ -1300,10 +1320,11 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                 {/* 2. Names Input Grid */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                    <label htmlFor="fare-shield-host" className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                       Host (You)
                     </label>
                     <input
+                      id="fare-shield-host"
                       type="text"
                       value={hostInputName}
                       onChange={(e) => setHostInputName(e.target.value)}
@@ -1312,10 +1333,11 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                    <label htmlFor="fare-shield-guest" className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                       Date Partner
                     </label>
                     <input
+                      id="fare-shield-guest"
                       type="text"
                       value={guestInputName}
                       onChange={(e) => setGuestInputName(e.target.value)}
@@ -1328,10 +1350,11 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                 {/* 3. Venue & Location Grid */}
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                    <label htmlFor="fare-shield-venue" className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                       Venue Spot
                     </label>
                     <select
+                      id="fare-shield-venue"
                       value={fareShieldVenue}
                       onChange={(e) => setFareShieldVenue(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-purple-500"
@@ -1345,10 +1368,11 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                    <label htmlFor="fare-shield-start" className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                       Guest Starting Point
                     </label>
                     <select
+                      id="fare-shield-start"
                       value={fareShieldStartingPoint}
                       onChange={(e) => setFareShieldStartingPoint(e.target.value)}
                       className="w-full bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 focus:outline-none focus:border-purple-500"
@@ -1365,9 +1389,9 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
                 {/* 4. Transportation Method */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                  <span className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                     Transportation Vibe
-                  </label>
+                  </span>
                   <div className="grid grid-cols-4 gap-1">
                     {[
                       { key: 'matatu', label: '🚌 Matatu', sub: 'Low budget' },
@@ -1381,8 +1405,8 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
                         onClick={() => setFareShieldTravelType(opt.key)}
                         className={`py-2 px-1 rounded-xl text-center border transition-all ${fareShieldTravelType === opt.key ? 'bg-rose-50 border-rose-400 text-rose-700' : 'bg-slate-50 border-slate-100 text-slate-600 hover:bg-slate-100'}`}
                       >
-                        <p className="text-[10px] font-bold leading-none">{opt.label}</p>
-                        <p className="text-[7px] text-slate-400 mt-0.5">{opt.sub}</p>
+                        <span className="block text-[10px] font-bold leading-none">{opt.label}</span>
+                        <span className="block text-[7px] text-slate-600 mt-0.5">{opt.sub}</span>
                       </button>
                     ))}
                   </div>
@@ -1390,9 +1414,9 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
                 {/* 5. Food & Menu Options Selection */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                  <span className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
                     Order Items (Dynamic Estimator)
-                  </label>
+                  </span>
                   <div className="grid grid-cols-2 gap-1.5">
                     {[
                       { id: 'chai', label: '☕ Chai & Mandazi', cost: 150 },
@@ -1424,9 +1448,9 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
                 {/* 6. Bill Split Mode */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                  <span className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                     Who Pays for Food/Drinks?
-                  </label>
+                  </span>
                   <div className="grid grid-cols-3 gap-1">
                     {[
                       { key: 'host', label: 'Host Treats' },
@@ -1485,10 +1509,11 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
 
                 {/* 8. Meetup Time Setting */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                  <label htmlFor="fare-shield-time" className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                     Date Meetup Schedule Time
                   </label>
                   <input
+                    id="fare-shield-time"
                     type="text"
                     value={fareShieldTime}
                     onChange={(e) => setFareShieldTime(e.target.value)}

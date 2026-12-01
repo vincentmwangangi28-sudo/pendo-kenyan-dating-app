@@ -260,10 +260,12 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
         {/* Banner with traditional styling */}
         <div className="bg-gradient-to-r from-amber-800 via-amber-700 to-amber-850 p-5 pt-7 pb-6 text-white relative flex-shrink-0 border-b-4 border-amber-900">
           <button 
+            type="button"
             onClick={onClose} 
+            aria-label="Close Auntie Shosh"
             className="absolute top-4 right-4 p-2 bg-black/20 hover:bg-black/35 rounded-full text-amber-200 transition-colors cursor-pointer"
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
           
           <div className="flex items-center gap-4">
@@ -386,18 +388,20 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                 >
                   <input
                     type="text"
+                    aria-label="Ask Auntie Shosh"
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
                     placeholder="Ask Shosh (e.g., family pressure, dating budgets)..."
-                    className="w-full bg-white text-xs border border-amber-200 placeholder-amber-900/40 rounded-full pl-4 pr-10 py-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold"
+                    className="w-full bg-white text-xs border border-amber-200 placeholder-amber-900/50 rounded-full pl-4 pr-10 py-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold"
                     disabled={loadingAdvice}
                   />
                   <button
                     type="submit"
+                    aria-label="Send question to Auntie Shosh"
                     disabled={!question.trim() || loadingAdvice}
                     className="absolute right-1.5 p-2 rounded-full bg-amber-700 hover:bg-amber-800 text-white transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    <Send size={14} />
+                    <Send size={14} aria-hidden="true" />
                   </button>
                 </form>
               </div>
@@ -417,13 +421,14 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                   {/* Question 1 */}
                   <div className="space-y-2">
-                    <label className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
+                    <span className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
                       🍲 1. What is your hot Ugali-cooking skill level?
-                    </label>
+                    </span>
                     <div className="grid grid-cols-1 gap-1.5">
                       {UGALI_OPTIONS.map(opt => (
                         <button
                           key={opt.id}
+                          type="button"
                           onClick={() => setUgali(opt.id)}
                           className={`w-full p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             ugali === opt.id 
@@ -431,11 +436,11 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                               : 'bg-white text-slate-700 border-amber-200 hover:border-amber-300 font-semibold'
                           }`}
                         >
-                          <div className="flex justify-between items-center mb-0.5">
+                          <span className="flex justify-between items-center mb-0.5">
                             <span>{opt.label}</span>
-                            {ugali === opt.id && <Check size={12} />}
-                          </div>
-                          <p className={`text-[10px] ${ugali === opt.id ? 'text-amber-100' : 'text-slate-500'}`}>{opt.desc}</p>
+                            {ugali === opt.id && <Check size={12} aria-hidden="true" />}
+                          </span>
+                          <span className={`block text-[10px] ${ugali === opt.id ? 'text-amber-100' : 'text-slate-600'}`}>{opt.desc}</span>
                         </button>
                       ))}
                     </div>
@@ -443,13 +448,14 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                   {/* Question 2 */}
                   <div className="space-y-2">
-                    <label className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
+                    <span className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
                       📅 2. What is your Nairobi date planning style?
-                    </label>
+                    </span>
                     <div className="grid grid-cols-1 gap-1.5">
                       {DATE_STYLE_OPTIONS.map(opt => (
                         <button
                           key={opt.id}
+                          type="button"
                           onClick={() => setDateStyle(opt.id)}
                           className={`w-full p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             dateStyle === opt.id 
@@ -457,11 +463,11 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                               : 'bg-white text-slate-700 border-amber-200 hover:border-amber-300 font-semibold'
                           }`}
                         >
-                          <div className="flex justify-between items-center mb-0.5">
+                          <span className="flex justify-between items-center mb-0.5">
                             <span>{opt.label}</span>
-                            {dateStyle === opt.id && <Check size={12} />}
-                          </div>
-                          <p className={`text-[10px] ${dateStyle === opt.id ? 'text-amber-100' : 'text-slate-500'}`}>{opt.desc}</p>
+                            {dateStyle === opt.id && <Check size={12} aria-hidden="true" />}
+                          </span>
+                          <span className={`block text-[10px] ${dateStyle === opt.id ? 'text-amber-100' : 'text-slate-600'}`}>{opt.desc}</span>
                         </button>
                       ))}
                     </div>
@@ -469,13 +475,14 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                   {/* Question 3 */}
                   <div className="space-y-2">
-                    <label className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
+                    <span className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
                       🌾 3. What is your ideal Nairobi weekend lifestyle?
-                    </label>
+                    </span>
                     <div className="grid grid-cols-1 gap-1.5">
                       {LIFESTYLE_OPTIONS.map(opt => (
                         <button
                           key={opt.id}
+                          type="button"
                           onClick={() => setLifestyle(opt.id)}
                           className={`w-full p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             lifestyle === opt.id 
@@ -483,11 +490,11 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                               : 'bg-white text-slate-700 border-amber-200 hover:border-amber-300 font-semibold'
                           }`}
                         >
-                          <div className="flex justify-between items-center mb-0.5">
+                          <span className="flex justify-between items-center mb-0.5">
                             <span>{opt.label}</span>
-                            {lifestyle === opt.id && <Check size={12} />}
-                          </div>
-                          <p className={`text-[10px] ${lifestyle === opt.id ? 'text-amber-100' : 'text-slate-500'}`}>{opt.desc}</p>
+                            {lifestyle === opt.id && <Check size={12} aria-hidden="true" />}
+                          </span>
+                          <span className={`block text-[10px] ${lifestyle === opt.id ? 'text-amber-100' : 'text-slate-600'}`}>{opt.desc}</span>
                         </button>
                       ))}
                     </div>
@@ -495,13 +502,14 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                   {/* Question 4 */}
                   <div className="space-y-2">
-                    <label className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
+                    <span className="text-[11px] uppercase tracking-wider font-extrabold text-amber-950 flex items-center gap-1">
                       ☕ 4. What is your essential morning beverage custom?
-                    </label>
+                    </span>
                     <div className="grid grid-cols-1 gap-1.5">
                       {TEA_OPTIONS.map(opt => (
                         <button
                           key={opt.id}
+                          type="button"
                           onClick={() => setTea(opt.id)}
                           className={`w-full p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             tea === opt.id 
@@ -509,11 +517,11 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                               : 'bg-white text-slate-700 border-amber-200 hover:border-amber-300 font-semibold'
                           }`}
                         >
-                          <div className="flex justify-between items-center mb-0.5">
+                          <span className="flex justify-between items-center mb-0.5">
                             <span>{opt.label}</span>
-                            {tea === opt.id && <Check size={12} />}
-                          </div>
-                          <p className={`text-[10px] ${tea === opt.id ? 'text-amber-100' : 'text-slate-500'}`}>{opt.desc}</p>
+                            {tea === opt.id && <Check size={12} aria-hidden="true" />}
+                          </span>
+                          <span className={`block text-[10px] ${tea === opt.id ? 'text-amber-100' : 'text-slate-600'}`}>{opt.desc}</span>
                         </button>
                       ))}
                     </div>
@@ -638,9 +646,9 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                   {/* Red Flags Checkboxes */}
                   <div className="space-y-2">
-                    <label className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
+                    <span className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
                       🚩 Select their behaviors (multiple allowed):
-                    </label>
+                    </span>
                     <div className="grid grid-cols-1 gap-1.5">
                       {NAIROBI_RED_FLAGS.map(flag => {
                         const isSelected = selectedFlags.includes(flag.label);
@@ -664,12 +672,12 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                             <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 mt-0.5 ${
                               isSelected ? 'bg-red-600 border-red-700 text-white' : 'bg-white border-slate-300'
                             }`}>
-                              {isSelected && <Check size={10} strokeWidth={3} />}
+                              {isSelected && <Check size={10} strokeWidth={3} aria-hidden="true" />}
                             </span>
-                            <div>
+                            <span className="block">
                               <span className="block font-bold">{flag.label}</span>
-                              <span className="block text-[9px] opacity-75">{flag.desc}</span>
-                            </div>
+                              <span className="block text-[9px] opacity-80">{flag.desc}</span>
+                            </span>
                           </button>
                         );
                       })}
@@ -678,15 +686,16 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                   {/* Custom Input */}
                   <div className="space-y-2">
-                    <label className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
+                    <label htmlFor="shosh-redflag-custom" className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
                       ✍️ Describe any other suspicious behavior:
                     </label>
                     <textarea
+                      id="shosh-redflag-custom"
                       value={customBehavior}
                       onChange={(e) => setCustomBehavior(e.target.value)}
                       placeholder="e.g., They always cancel dates at the last minute because of 'urgent chama meetings'..."
                       rows={3}
-                      className="w-full bg-white text-xs border border-amber-250 placeholder-amber-900/40 rounded-2xl p-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold resize-none"
+                      className="w-full bg-white text-xs border border-amber-250 placeholder-amber-900/50 rounded-2xl p-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold resize-none"
                     />
                   </div>
 
@@ -879,9 +888,9 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                       {/* Scenario Selection */}
                       <div className="space-y-2">
-                        <label className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
+                        <span className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
                           🎯 Choose a dating scenario:
-                        </label>
+                        </span>
                         <div className="grid grid-cols-2 gap-2">
                           {SCENARIOS.map(sc => (
                             <button
@@ -895,7 +904,7 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                               }`}
                             >
                               <span className="block text-[11px] font-black truncate">{sc.label}</span>
-                              <span className="block text-[9px] opacity-75 truncate">{sc.desc}</span>
+                              <span className="block text-[9px] opacity-80 truncate">{sc.desc}</span>
                             </button>
                           ))}
                         </div>
@@ -903,15 +912,16 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
 
                       {/* Line Input */}
                       <div className="space-y-2">
-                        <label className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
+                        <label htmlFor="shosh-rizz-input" className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900 flex items-center gap-1">
                           ✍️ Type your flirt line (Sheng/English/Swahili):
                         </label>
                         <textarea
+                          id="shosh-rizz-input"
                           value={rizzLine}
                           onChange={(e) => setRizzLine(e.target.value)}
                           placeholder="e.g., Sasa mrembo, hope uko poa leo? Kuna form ya nyama choma na tumia baridi hivi karibuni?"
                           rows={3}
-                          className="w-full bg-white text-xs border border-amber-250 placeholder-amber-900/40 rounded-2xl p-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold resize-none"
+                          className="w-full bg-white text-xs border border-amber-250 placeholder-amber-900/50 rounded-2xl p-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold resize-none"
                         />
                       </div>
 
@@ -993,14 +1003,18 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                           "{rizzResult.revisedLine}"
                         </p>
                         <button
+                          type="button"
                           onClick={() => {
                             safeCopyToClipboard(rizzResult.revisedLine).then(ok => {
-                              if (ok) alert("Copied! Send it to your date!");
+                              if (ok) {
+                                setCopiedValue(true);
+                                setTimeout(() => setCopiedValue(false), 2000);
+                              }
                             });
                           }}
                           className="mt-3 text-[10px] font-black text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
                         >
-                          <Copy size={11} /> Copy Upgraded Line
+                          {copiedValue ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />} {copiedValue ? 'Copied!' : 'Copy Upgraded Line'}
                         </button>
                       </div>
 
@@ -1121,10 +1135,11 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900">
+                    <label htmlFor="shosh-sheng-input" className="text-[10px] uppercase tracking-wider font-extrabold text-amber-900">
                       {shengMode === 'explain' ? '🔍 Enter Sheng words or phrases:' : '✍️ Enter standard English/Swahili text:'}
                     </label>
                     <textarea
+                      id="shosh-sheng-input"
                       value={shengInput}
                       onChange={(e) => setShengInput(e.target.value)}
                       placeholder={
@@ -1133,7 +1148,7 @@ export const AuntieShosh: React.FC<AuntieShoshProps> = ({ userProfile, onClose, 
                           : "e.g., Hello beautiful, I hope your week was fine. Let us meet up this Friday."
                       }
                       rows={3}
-                      className="w-full bg-white text-xs border border-amber-250 placeholder-amber-900/40 rounded-2xl p-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold resize-none"
+                      className="w-full bg-white text-xs border border-amber-250 placeholder-amber-900/50 rounded-2xl p-3.5 outline-none focus:ring-1 focus:ring-amber-600 focus:border-amber-600 font-semibold resize-none"
                     />
                   </div>
 

@@ -862,7 +862,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
                 className="bg-white border border-indigo-100 rounded-[22px] p-4 space-y-3 shadow-xs"
               >
                 <div>
-                  <label className="block text-[10px] font-bold text-indigo-950 uppercase tracking-wider mb-1">
+                  <label htmlFor="room-name-input-field" className="block text-[10px] font-bold text-indigo-950 uppercase tracking-wider mb-1">
                     Room Topic or Name
                   </label>
                   <input
@@ -994,18 +994,22 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
 
                 <div className="flex gap-1.5">
                   <button
+                    type="button"
                     onClick={() => setShowShareModal(true)}
                     className="p-2 bg-white/5 hover:bg-white/10 rounded-xl text-slate-300 hover:text-white transition-colors"
                     title="Invite match"
+                    aria-label="Invite match to voice lounge"
                   >
-                    <Share2 size={16} />
+                    <Share2 size={16} aria-hidden="true" />
                   </button>
                   <button
+                    type="button"
                     onClick={copyRoomLinkToClipboard}
                     className="p-2 bg-white/5 hover:bg-white/10 rounded-xl text-slate-300 hover:text-white transition-colors flex items-center gap-1"
                     title="Copy room link"
+                    aria-label="Copy room link"
                   >
-                    {isCopied ? <Check size={16} className="text-emerald-400" /> : <Copy size={16} />}
+                    {isCopied ? <Check size={16} className="text-emerald-400" aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
                   </button>
                 </div>
               </div>
@@ -1140,11 +1144,12 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
                   ].map(btn => (
                     <button
                       key={btn.type}
+                      type="button"
                       onClick={() => playLocalSynthEffect(btn.type as any)}
                       className="py-2 px-1 bg-white/5 hover:bg-white/10 active:scale-95 border border-white/5 hover:border-white/10 rounded-xl text-center transition-all cursor-pointer"
                     >
-                      <p className="text-sm leading-none">{btn.icon}</p>
-                      <p className="text-[8px] text-slate-400 font-bold tracking-tight mt-1">{btn.label}</p>
+                      <span className="block text-sm leading-none" aria-hidden="true">{btn.icon}</span>
+                      <span className="block text-[8px] text-slate-300 font-bold tracking-tight mt-1">{btn.label}</span>
                     </button>
                   ))}
                 </div>
@@ -1175,6 +1180,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
                   {/* Audio transcription trigger and textbox */}
                   <div className="flex gap-1.5 items-center">
                     <button
+                      type="button"
                       onClick={startSpeechRecognition}
                       disabled={aiHostStatus === 'listening' || aiHostStatus === 'thinking'}
                       className={`p-2 rounded-xl transition ${
@@ -1183,12 +1189,14 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
                           : 'bg-white/5 hover:bg-indigo-600/20 text-indigo-400 hover:text-white border border-white/5'
                       }`}
                       title="Speak to Shosh"
+                      aria-label="Speak to Auntie Shosh"
                     >
-                      <Mic size={14} />
+                      <Mic size={14} aria-hidden="true" />
                     </button>
 
                     <input
                       type="text"
+                      aria-label="Type message to Auntie Shosh"
                       placeholder="Type message to Auntie Shosh..."
                       value={aiHostTranscript}
                       onChange={(e) => setAiHostTranscript(e.target.value)}
@@ -1208,6 +1216,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
               <div className="flex items-center justify-center gap-6 border-t border-white/5 pt-4 z-10 relative">
                 {/* Mute Button */}
                 <button
+                  type="button"
                   onClick={handleToggleMute}
                   className={`p-3.5 rounded-full transition-all border ${
                     isMuted
@@ -1215,17 +1224,19 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
                       : 'bg-white/5 text-slate-300 border-white/5 hover:bg-white/10 hover:text-white'
                   }`}
                   title={isMuted ? "Unmute Mic" : "Mute Mic"}
+                  aria-label={isMuted ? "Unmute Mic" : "Mute Mic"}
                 >
-                  {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
+                  {isMuted ? <MicOff size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
                 </button>
 
                 {/* Leave Room Button */}
                 <button
+                  type="button"
                   onClick={handleLeaveRoom}
                   className="px-6 py-3.5 bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs rounded-full shadow-lg shadow-red-500/10 flex items-center gap-1.5 cursor-pointer"
                   id="btn-leave-voice-room"
                 >
-                  <PhoneOff size={14} />
+                  <PhoneOff size={14} aria-hidden="true" />
                   Leave Lounge
                 </button>
               </div>

@@ -865,32 +865,39 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
             
             <div className="flex gap-2">
               <button 
+                type="button"
                 onMouseDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
                 onClick={handleHoroscope}
-                className={`p-3 rounded-full backdrop-blur-md transition-all ${horoscope ? 'bg-purple-600 text-white' : 'bg-white/20 hover:bg-white/30'}`}
+                className={`p-3 rounded-full backdrop-blur-md transition-all cursor-pointer ${horoscope ? 'bg-purple-600 text-white' : 'bg-slate-900/60 hover:bg-slate-900/80 text-white'}`}
                 title="Daily Horoscope"
+                aria-label="Daily Horoscope"
               >
-                {loadingHoroscope ? <Loader2 size={24} className="animate-spin" /> : <Moon size={24} />}
+                {loadingHoroscope ? <Loader2 size={24} className="animate-spin" aria-hidden="true" /> : <Moon size={24} aria-hidden="true" />}
               </button>
 
               <button 
+                type="button"
                 onMouseDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
                 onClick={handleVibeCheck}
-                className={`p-3 rounded-full backdrop-blur-md transition-all ${vibeCheck ? 'bg-indigo-600 text-white' : 'bg-white/20 hover:bg-white/30'}`}
+                className={`p-3 rounded-full backdrop-blur-md transition-all cursor-pointer ${vibeCheck ? 'bg-indigo-600 text-white' : 'bg-slate-900/60 hover:bg-slate-900/80 text-white'}`}
                 title="AI Vibe Check"
+                aria-label="AI Vibe Check"
               >
-                {loadingVibe ? <Loader2 size={24} className="animate-spin" /> : <Sparkles size={24} />}
+                {loadingVibe ? <Loader2 size={24} className="animate-spin" aria-hidden="true" /> : <Sparkles size={24} aria-hidden="true" />}
               </button>
 
               <button 
+                type="button"
                 onMouseDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
                 onClick={() => setShowInfo(!showInfo)}
-                className="p-3 bg-white/20 backdrop-blur-md rounded-full hover:bg-white/30 transition-colors"
+                className="p-3 bg-slate-900/60 backdrop-blur-md rounded-full hover:bg-slate-900/80 text-white transition-colors cursor-pointer"
+                title="Show match details"
+                aria-label="Show match details"
               >
-                <Info size={24} />
+                <Info size={24} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -903,7 +910,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                {horoscope && (
                  <div className="mb-4 bg-purple-900/60 backdrop-blur-sm p-3 rounded-xl border border-purple-400/30">
                    <div className="flex items-center gap-2 text-purple-200 text-xs font-bold uppercase mb-1">
-                     <Moon size={12} /> Daily Horoscope
+                     <Moon size={12} aria-hidden="true" /> Daily Horoscope
                    </div>
                    <p className="text-sm text-purple-50 leading-relaxed">{horoscope}</p>
                  </div>
@@ -912,7 +919,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                {vibeCheck && (
                  <div className="mb-4 bg-indigo-900/60 backdrop-blur-sm p-3 rounded-xl border border-indigo-400/30">
                    <div className="flex items-center gap-2 text-indigo-200 text-xs font-bold uppercase mb-1">
-                     <Sparkles size={12} /> AI Vibe Check
+                     <Sparkles size={12} aria-hidden="true" /> AI Vibe Check
                    </div>
                    <p className="text-sm text-indigo-50 leading-relaxed">{vibeCheck}</p>
                  </div>
@@ -922,10 +929,12 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                    <div className="flex items-center justify-between mb-1">
                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">About {currentMatch.name}</h4>
                        <button 
+                         type="button"
                          onClick={handlePlayBio}
-                         className={`text-xs flex items-center gap-1 px-2.5 py-1 rounded-lg ${isPlayingBio ? 'bg-rose-600 text-white' : 'bg-white/15 hover:bg-white/25'}`}
+                         aria-label="Listen to bio"
+                         className={`text-xs flex items-center gap-1 px-2.5 py-1 rounded-lg cursor-pointer ${isPlayingBio ? 'bg-rose-600 text-white' : 'bg-white/15 hover:bg-white/25'}`}
                        >
-                           {isPlayingBio ? <Loader2 size={10} className="animate-spin" /> : <Volume2 size={10} />}
+                           {isPlayingBio ? <Loader2 size={10} className="animate-spin" aria-hidden="true" /> : <Volume2 size={10} aria-hidden="true" />}
                            {isPlayingBio ? 'Playing...' : 'Listen'}
                        </button>
                    </div>
@@ -987,11 +996,12 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
               className={`min-h-[40px] px-2.5 py-2 rounded-full shadow-md transition-all flex items-center gap-1.5 cursor-pointer ${
                  isBoosted 
                   ? 'bg-purple-600 text-white animate-pulse shadow-purple-400/50' 
-                  : 'bg-white text-slate-700 hover:text-purple-600 border border-slate-200/80'
+                  : 'bg-white text-slate-700 hover:text-purple-700 border border-slate-200/80'
               }`}
               title="Boost Profile (Free)"
+              aria-label="Boost Profile (Free)"
             >
-              <Zap size={18} fill={isBoosted ? "currentColor" : "none"} />
+              <Zap size={18} fill={isBoosted ? "currentColor" : "none"} aria-hidden="true" />
               {isBoosted && (
                 <span className="text-xs font-bold tabular-nums">{timeRemaining}</span>
               )}
@@ -1001,10 +1011,11 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
               <button
                 type="button"
                 onClick={onOpenAlikaModal}
-                className="min-h-[40px] min-w-[40px] p-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full shadow-md transition-all flex items-center justify-center cursor-pointer"
+                className="min-h-[40px] min-w-[40px] p-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-full shadow-md transition-all flex items-center justify-center cursor-pointer"
                 title="Alika Rafiki (Invite on WhatsApp)"
+                aria-label="Alika Rafiki (Invite on WhatsApp)"
               >
-                <Share2 size={17} />
+                <Share2 size={17} aria-hidden="true" />
               </button>
             )}
           </div>

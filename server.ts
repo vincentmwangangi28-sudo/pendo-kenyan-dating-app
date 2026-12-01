@@ -7,7 +7,13 @@ import { createServer as createViteServer } from "vite";
 import { requireAuth, requireVincentAdmin, AuthRequest } from "./src/middleware/auth.ts";
 import { getOrCreateUser } from "./src/db/users.ts";
 import * as geminiServer from "./services/geminiServerService.ts";
-import { CANONICAL_URLS, LEGACY_REDIRECT_MAP, SEO_ROUTES, generateSitemapXml, generateSitemapIndexXml } from "./src/lib/seoRoutes.ts";
+import {
+  CANONICAL_URLS,
+  LEGACY_REDIRECT_MAP,
+  SEO_ROUTES,
+  generateSitemapXml,
+} from "./src/lib/seoRoutes.ts";
+import { createSitemapRouter } from "./services/sitemapService.ts";
 import {
   listVibeMeetups,
   toggleVibeMeetupRsvp,
@@ -89,8 +95,8 @@ async function startServer() {
       req.path === "/cguyxqk3krxuvjeesrp67h8cmz7cvvmn.txt" ||
       req.path === "/8zvbpmffgtwz251x44qqw5h5ugnvyyva.txt" ||
       req.path === "/robots.txt" ||
-      req.path === "/sitemap.xml" ||
-      req.path === "/sitemap_index.xml" ||
+      /^\/sitemap.*\.xml$/i.test(req.path) ||
+      req.path.startsWith("/sitemaps/") ||
       req.path.startsWith("/.well-known/");
     const normalizedReqPath =
       req.path.length > 1 && req.path.endsWith("/") && !req.path.startsWith("/api/")
@@ -125,6 +131,12 @@ async function startServer() {
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self)");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    if (process.env.NODE_ENV === "production") {
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' https://pagead2.googlesyndication.com https://partner.googleadservices.com https://tpc.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://analytics.ahrefs.com https://accounts.google.com https://www.gstatic.com https://maps.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self' https: wss:; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://*.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://*.adtrafficquality.google https://*.safeframe.googlesyndication.com; object-src 'none'; base-uri 'self';"
+      );
+    }
     if (req.secure || req.headers["x-forwarded-proto"] === "https") {
       res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
     }
@@ -347,13 +359,8 @@ async function startServer() {
     res.send(bingXml);
   });
 
-  // Search Engine Crawling & SEO Endpoints
-  app.get("/robots.txt", (req, res) => {
-    res.setHeader("Content-Type", "text/plain; charset=utf-8");
-    res.send(
-      "User-agent: Googlebot\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nUser-agent: Googlebot-Image\nAllow: /\n\nUser-agent: Google-InspectionTool\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nUser-agent: Bingbot\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nUser-agent: AhrefsBot\nAllow: /\nDisallow: /admin\n\nUser-agent: AhrefsSiteAudit\nAllow: /\nDisallow: /admin\n\nUser-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: https://www.pendo.website/sitemap.xml\nSitemap: https://www.pendo.website/sitemap_index.xml\n"
-    );
-  });
+  // Dynamic Sitemap Service & Crawl-Everything Robots Endpoints
+  app.use(createSitemapRouter());
 
   // App Store Deep Link Verification Files
   app.get("/.well-known/assetlinks.json", (req, res) => {
@@ -399,18 +406,6 @@ async function startServer() {
     const filePath = path.join(process.cwd(), "public", "ai-catalog.json");
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.sendFile(filePath);
-  });
-
-  app.get("/sitemap.xml", (req, res) => {
-    res.setHeader("Content-Type", "application/xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.send(generateSitemapXml());
-  });
-
-  app.get("/sitemap_index.xml", (req, res) => {
-    res.setHeader("Content-Type", "application/xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.send(generateSitemapIndexXml());
   });
 
   // Strict Vincent-Only Admin SEO Audit, Ahrefs Site Audit Proxy & IndexNow Endpoints
@@ -475,9 +470,11 @@ async function startServer() {
       checkedAt: new Date().toISOString(),
       canonicalCount: CANONICAL_URLS.length,
       checks: [
-        { id: "sitemap_xml", label: `Google Sitemap XML (${CANONICAL_URLS.length} URLs)`, ok: publicSitemapSynced, url: "https://www.pendo.website/sitemap.xml" },
-        { id: "sitemap_index", label: "Google Sitemap Index XML", ok: fs.existsSync(path.join(publicDir, "sitemap_index.xml")), url: "https://www.pendo.website/sitemap_index.xml" },
-        { id: "robots_txt", label: "Clean robots.txt (No Invalid Directives, Blocks /admin)", ok: !robotsTxt.includes("Agentmap:") && robotsTxt.includes("Disallow: /admin"), url: "https://www.pendo.website/robots.txt" },
+        { id: "sitemap_xml", label: `Google Master Sitemap XML (${CANONICAL_URLS.length} URLs)`, ok: publicSitemapSynced, url: "https://www.pendo.website/sitemap.xml" },
+        { id: "sitemap_index", label: "Google Sitemap Index XML (4 Dynamic Sub-Sitemaps)", ok: fs.existsSync(path.join(publicDir, "sitemap_index.xml")), url: "https://www.pendo.website/sitemap_index.xml" },
+        { id: "sitemap_cities", label: "Dynamic Cities Sitemap (/sitemaps/cities.xml)", ok: fs.existsSync(path.join(publicDir, "sitemap-cities.xml")), url: "https://www.pendo.website/sitemaps/cities.xml" },
+        { id: "sitemap_communities", label: "Dynamic Communities Sitemap (/sitemaps/communities.xml)", ok: fs.existsSync(path.join(publicDir, "sitemap-communities.xml")), url: "https://www.pendo.website/sitemaps/communities.xml" },
+        { id: "robots_txt", label: "Crawl-Everything robots.txt (Search & AI Bots, Blocks /admin)", ok: !robotsTxt.includes("Agentmap:") && robotsTxt.includes("Disallow: /admin") && robotsTxt.includes("/sitemaps/cities.xml"), url: "https://www.pendo.website/robots.txt" },
         { id: "single_h1_per_page", label: `Single <h1> Tag Enforced (${htmlFiles.length} HTML Pages)`, ok: singleH1AllPages, url: "https://www.pendo.website/" },
         { id: "meta_desc_length", label: "Meta Description 70-160 Chars Across All Routes", ok: metaDescLengthOk, url: "https://www.pendo.website/kilimani-mums" },
         { id: "unique_titles_canonicals", label: "Unique Titles & Non-Trailing-Slash Canonicals (301)", ok: uniqueTitlesAndCanonicals, url: "https://www.pendo.website/nairobi-dating" },
@@ -643,15 +640,17 @@ async function startServer() {
         immutable: true,
       })
     );
-    // Standard cache for icons, manifest, service worker, and verification files
+    // Long-lived cache for static icons and public scripts, must-revalidate for entrypoints and SW
     app.use(
       express.static(distPath, {
-        maxAge: '1d',
+        maxAge: '30d',
         redirect: false,
         extensions: ['html'],
         setHeaders: (res, filePath) => {
           if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
             res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+          } else if (filePath.endsWith('boot-shim.js')) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
           }
         },
       })

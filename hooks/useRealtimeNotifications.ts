@@ -60,7 +60,7 @@ async function probeRealtimeBackend(forceRefresh = false): Promise<boolean> {
   return inFlightCapabilityCheck;
 }
 
-export function useRealtimeNotifications(userId: string) {
+export function useRealtimeNotifications(userId: string, enabled = true) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   const [connectionState, setConnectionState] = useState<RealtimeConnectionState>('idle');
@@ -76,6 +76,7 @@ export function useRealtimeNotifications(userId: string) {
   const retryCountRef = useRef(0);
   const hadOpenRef = useRef(false);
   const backendSupportedRef = useRef<boolean | null>(null);
+  const isPageHiddenRef = useRef(false);
 
   const showNativeNotification = useCallback((item: AppNotification) => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -112,15 +113,16 @@ export function useRealtimeNotifications(userId: string) {
     [showNativeNotification]
   );
 
-  // Initial REST sync + bounded WebSocket live subscription (silent fallback when API/WS unavailable)
+  // Initial REST sync + bounded WebSocket live subscription (only when enabled, silent fallback, bfcache-safe)
   useEffect(() => {
-    if (!userId || typeof window === 'undefined') return;
+    if (!enabled || !userId || typeof window === 'undefined') return;
     let isUnmounted = false;
+    isPageHiddenRef.current = false;
     retryCountRef.current = 0;
     hadOpenRef.current = false;
 
     const connectWs = () => {
-      if (isUnmounted || typeof WebSocket === 'undefined') return;
+      if (isUnmounted || isPageHiddenRef.current || typeof WebSocket === 'undefined') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         setWsConnected(false);
         setConnectionState('silent_fallback');
@@ -153,7 +155,7 @@ export function useRealtimeNotifications(userId: string) {
 
         ws.onclose = () => {
           setWsConnected(false);
-          if (isUnmounted) return;
+          if (isUnmounted || isPageHiddenRef.current) return;
 
           const maxAttempts = hadOpenRef.current ? 4 : 1;
           if (retryCountRef.current >= maxAttempts) {
@@ -180,7 +182,7 @@ export function useRealtimeNotifications(userId: string) {
 
     const initializeRealtime = async (forceProbe = false) => {
       const supported = await probeRealtimeBackend(forceProbe);
-      if (isUnmounted) return;
+      if (isUnmounted || isPageHiddenRef.current) return;
       backendSupportedRef.current = supported;
 
       if (!supported) {
@@ -207,7 +209,7 @@ export function useRealtimeNotifications(userId: string) {
     initializeRealtime(false);
 
     const handleOnline = () => {
-      if (isUnmounted) return;
+      if (isUnmounted || isPageHiddenRef.current) return;
       retryCountRef.current = 0;
       if (wsRef.current?.readyState !== WebSocket.OPEN) {
         initializeRealtime(true);
@@ -217,6 +219,7 @@ export function useRealtimeNotifications(userId: string) {
     const handleVisibilityChange = () => {
       if (
         !isUnmounted &&
+        !isPageHiddenRef.current &&
         document.visibilityState === 'visible' &&
         backendSupportedRef.current === true &&
         (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED)
@@ -226,19 +229,45 @@ export function useRealtimeNotifications(userId: string) {
       }
     };
 
+    // Close open WebSocket on pagehide so browser bfcache can restore the page cleanly
+    const handlePageHide = () => {
+      isPageHiddenRef.current = true;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) {
+        wsRef.current.close();
+      }
+    };
+
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (!isUnmounted && e.persisted) {
+        isPageHiddenRef.current = false;
+        retryCountRef.current = 0;
+        if (backendSupportedRef.current) {
+          connectWs();
+        }
+      }
+    };
+
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handlePageShow);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       isUnmounted = true;
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handlePageShow);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) {
         wsRef.current.close();
       }
     };
-  }, [userId, mergeNotification]);
+  }, [userId, enabled, mergeNotification]);
 
   const requestPushPermission = async (): Promise<boolean> => {
     if (typeof window === 'undefined' || !('Notification' in window)) return false;

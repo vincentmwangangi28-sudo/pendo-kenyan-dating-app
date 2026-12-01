@@ -1,7 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <sitemap>
-    <loc>https://www.pendo.website/sitemap.xml</loc>
-    <lastmod>2026-11-29</lastmod>
+    <loc>https://www.pendo.website/sitemaps/cities.xml</loc>
+    <lastmod>2026-12-01</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.pendo.website/sitemaps/diaspora.xml</loc>
+    <lastmod>2026-12-01</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.pendo.website/sitemaps/communities.xml</loc>
+    <lastmod>2026-12-01</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>https://www.pendo.website/sitemaps/guides.xml</loc>
+    <lastmod>2026-12-01</lastmod>
   </sitemap>
 </sitemapindex>

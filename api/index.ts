@@ -2,7 +2,8 @@ import express from "express";
 import { requireAuth, requireVincentAdmin, AuthRequest } from "../src/middleware/auth.ts";
 import { getOrCreateUser } from "../src/db/users.ts";
 import * as geminiServer from "../services/geminiServerService.ts";
-import { CANONICAL_URLS, generateSitemapXml, generateSitemapIndexXml } from "../src/lib/seoRoutes.ts";
+import { CANONICAL_URLS } from "../src/lib/seoRoutes.ts";
+import { createSitemapRouter } from "../services/sitemapService.ts";
 import {
   listVibeMeetups,
   toggleVibeMeetupRsvp,
@@ -133,24 +134,7 @@ app.get(["/8zvbpmffgtwz251x44qqw5h5ugnvyyva.txt", "/api/8zvbpmffgtwz251x44qqw5h5
   res.status(200).send("8zvbpmffgtwz251x44qqw5h5ugnvyyva");
 });
 
-app.get(["/robots.txt", "/api/robots.txt"], (req, res) => {
-  res.setHeader("Content-Type", "text/plain; charset=utf-8");
-  res.send(
-    "User-agent: Googlebot\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nUser-agent: Googlebot-Image\nAllow: /\n\nUser-agent: Google-InspectionTool\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nUser-agent: Bingbot\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nUser-agent: AhrefsBot\nAllow: /\nDisallow: /admin\n\nUser-agent: AhrefsSiteAudit\nAllow: /\nDisallow: /admin\n\nUser-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: https://www.pendo.website/sitemap.xml\nSitemap: https://www.pendo.website/sitemap_index.xml\n"
-  );
-});
-
-app.get(["/sitemap.xml", "/api/sitemap.xml"], (req, res) => {
-  res.setHeader("Content-Type", "application/xml; charset=utf-8");
-  res.setHeader("Cache-Control", "public, max-age=3600");
-  res.send(generateSitemapXml());
-});
-
-app.get(["/sitemap_index.xml", "/api/sitemap_index.xml"], (req, res) => {
-  res.setHeader("Content-Type", "application/xml; charset=utf-8");
-  res.setHeader("Cache-Control", "public, max-age=3600");
-  res.send(generateSitemapIndexXml());
-});
+app.use(createSitemapRouter());
 
 app.get("/.well-known/assetlinks.json", (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");

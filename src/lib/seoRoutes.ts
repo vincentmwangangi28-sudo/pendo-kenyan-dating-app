@@ -27,17 +27,23 @@ export const KENYAN_VIBE_CIRCLES = [
 ] as const;
 
 export const SITE_ORIGIN = 'https://www.pendo.website';
-export const SITEMAP_LASTMOD = '2026-11-29';
+export const SITEMAP_LASTMOD = '2026-12-01';
 export const CONTENT_PUBLISHED_DATE = '2026-01-15';
 
 export const LEGACY_REDIRECT_MAP: Record<string, string> = {
   '/home': '/',
   '/index.html': '/',
   '/nairobi': '/nairobi-dating',
+  '/westlands': '/westlands-kilimani-karen-dating',
+  '/karen': '/westlands-kilimani-karen-dating',
+  '/lavington': '/westlands-kilimani-karen-dating',
   '/mombasa': '/mombasa-dating',
   '/kisumu': '/kisumu-dating',
   '/nakuru': '/nakuru-dating',
   '/eldoret': '/eldoret-dating',
+  '/kakamega': '/western-kenya-kakamega-bungoma-dating',
+  '/bungoma': '/western-kenya-kakamega-bungoma-dating',
+  '/kitale': '/western-kenya-kakamega-bungoma-dating',
   '/thika': '/thika-dating',
   '/diani': '/diani-dating',
   '/naivasha': '/naivasha-dating',
@@ -59,6 +65,11 @@ export const LEGACY_REDIRECT_MAP: Record<string, string> = {
   '/halal': '/muslim-dating-kenya',
   '/marriage': '/serious-relationships-kenya',
   '/serious-dating': '/serious-relationships-kenya',
+  '/single-parents': '/single-parents-dating-kenya',
+  '/single-mums': '/single-parents-dating-kenya',
+  '/professionals': '/kenyan-professional-singles',
+  '/dating-tips': '/online-dating-tips-kenya',
+  '/whatsapp-groups': '/whatsapp-dating-groups-kenya-alternative',
   '/mpesa': '/free-dating-kenya',
   '/pricing': '/free-dating-kenya',
   '/plans': '/free-dating-kenya',
@@ -483,6 +494,86 @@ export const SEO_ROUTES: SeoRouteConfig[] = [
     badge: '2026 Research & Benchmarks',
     priority: '0.90',
     changefreq: 'weekly'
+  },
+  {
+    path: '/westlands-kilimani-karen-dating',
+    city: 'Nairobi',
+    label: 'Westlands, Kilimani & Karen',
+    h1: 'Westlands, Kilimani & Karen Dating — Nairobi Upscale Singles',
+    heroSubtitle: 'Meet verified Nairobi singles in Westlands, Kilimani, Lavington, Runda, and Karen 100% free with vetted coffee lounges and Ngao verification.',
+    title: 'Westlands, Kilimani & Karen Dating | Nairobi — Pendo',
+    description: 'Meet verified Nairobi singles in Westlands, Kilimani, Lavington & Karen 100% free with vetted coffee lounges and Ngao Trust Shield on Pendo.',
+    keywords: 'Westlands dating, Kilimani singles, Karen Nairobi dating, Lavington singles, Runda Nairobi dating',
+    badge: 'Nairobi Premier Neighborhoods',
+    priority: '0.90',
+    changefreq: 'daily'
+  },
+  {
+    path: '/western-kenya-kakamega-bungoma-dating',
+    city: 'Kisumu',
+    label: 'Kakamega & Western KE',
+    h1: 'Kakamega, Bungoma & Western Kenya Dating — Verified Singles',
+    heroSubtitle: 'Connect with verified singles in Kakamega, Bungoma, Kitale, Webuye, and Busia 100% free for genuine relationships and safe local coffee dates.',
+    title: 'Kakamega, Bungoma & Western Kenya Dating — Pendo',
+    description: 'Connect with verified singles across Kakamega, Bungoma, Kitale & Busia 100% free for genuine relationships, voice lounges & safe dates on Pendo.',
+    keywords: 'Kakamega dating, Bungoma singles, Western Kenya dating app, Kitale singles, MMUST dating',
+    badge: 'Kakamega · Bungoma · Kitale',
+    priority: '0.85',
+    changefreq: 'daily'
+  },
+  {
+    path: '/single-parents-dating-kenya',
+    city: 'Nairobi',
+    label: 'Single Parents KE',
+    h1: 'Single Parents Dating in Kenya — Respectful Matchmaking',
+    heroSubtitle: 'Meet understanding Kenyan single mums and single dads seeking mature, family-conscious relationships with Ngao Trust verification — 100% free.',
+    title: 'Single Parents Dating in Kenya | Verified Singles — Pendo',
+    description: 'Meet respectful Kenyan single mums and single dads in Nairobi, Mombasa & nationwide 100% free with Pendo Ngao verification & family-aware matches.',
+    keywords: 'single parents dating Kenya, single mums Kenya dating, single dads Nairobi, mature relationships Kenya',
+    badge: 'Family-Conscious Singles',
+    priority: '0.85',
+    changefreq: 'daily',
+    defaultVibe: 'Serious & Marriage'
+  },
+  {
+    path: '/online-dating-tips-kenya',
+    city: 'Nairobi',
+    label: 'Kenya Dating Guide',
+    h1: 'Kenya Online Dating Guide — Icebreakers & First-Date Spots',
+    heroSubtitle: 'Master authentic Kenyan courtship with Sheng & Swahili conversation starters, vetted Nairobi & Mombasa first-date cafes, and anti-catfish tips.',
+    title: 'Kenya Online Dating Tips & First-Date Guide — Pendo',
+    description: 'Read Pendo Kenya’s guide to safe online dating, Sheng & Swahili icebreakers, best Nairobi first-date cafes, and anti-catfish protection tips.',
+    keywords: 'online dating tips Kenya, Nairobi first date ideas, Sheng pickup lines, Kenyan dating guide, Pendo tips',
+    badge: '2026 Dating Playbook',
+    priority: '0.85',
+    changefreq: 'weekly'
+  },
+  {
+    path: '/kenyan-professional-singles',
+    city: 'Nairobi',
+    label: 'Kenyan Professionals',
+    h1: 'Kenyan Professional Singles — Doctors, Tech & Corporate Hub',
+    heroSubtitle: 'Meet verified Kenyan doctors, engineers, advocates, creatives, and entrepreneurs in Upper Hill, Westlands, Mombasa & Kisumu 100% free.',
+    title: 'Kenyan Professional Singles Dating | Nairobi & KE — Pendo',
+    description: 'Connect with verified Kenyan doctors, engineers, lawyers & tech professionals in Nairobi & Mombasa 100% free for intentional dating on Pendo.',
+    keywords: 'Kenyan professional singles, Nairobi corporate dating, Upper Hill professionals, doctors engineers dating Kenya',
+    badge: 'Verified Career Singles',
+    priority: '0.90',
+    changefreq: 'daily',
+    defaultVibe: 'Serious & Marriage'
+  },
+  {
+    path: '/whatsapp-dating-groups-kenya-alternative',
+    city: 'Nairobi',
+    label: 'WhatsApp Groups Alternative',
+    h1: 'Safe Alternative to Kenyan WhatsApp & Telegram Dating Groups',
+    heroSubtitle: 'Skip spammy group chats and unsolicited DMs—meet selfie-verified Kenyan singles in gated Vibe Circles without exposing your phone number.',
+    title: 'Best Alternative to Kenyan WhatsApp Dating Groups — Pendo',
+    description: 'Tired of spammy Kenyan WhatsApp dating groups? Switch to Pendo for selfie-verified singles, Vibe Circles & zero phone-number leaks 100% free.',
+    keywords: 'Kenya WhatsApp dating groups alternative, Nairobi Telegram dating alternative, safe Kenyan singles chat, Pendo',
+    badge: 'Zero Number Leaks',
+    priority: '0.90',
+    changefreq: 'daily'
   }
 ];
 
@@ -490,6 +581,25 @@ export const CANONICAL_URLS: string[] = [
   `${SITE_ORIGIN}/`,
   ...SEO_ROUTES.map(r => `${SITE_ORIGIN}${r.path}`)
 ];
+
+const CITY_SITEMAP_PATHS = new Set<string>([
+  '/nairobi-dating',
+  '/mombasa-dating',
+  '/kisumu-dating',
+  '/nakuru-dating',
+  '/eldoret-dating',
+  '/thika-dating',
+  '/diani-dating',
+  '/naivasha-dating',
+  '/nanyuki-dating',
+  '/nyeri-dating',
+  '/machakos-dating',
+  '/swahili-coast-lamu-malindi-dating',
+  '/westlands-kilimani-karen-dating',
+  '/western-kenya-kakamega-bungoma-dating',
+  '/kenyan-diaspora',
+  '/diaspora-uk-usa-kenyans',
+]);
 
 export type SitemapChangefreq = 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never';
 
@@ -518,74 +628,228 @@ export function getSitemapChangefreq(route: SeoRouteConfig): SitemapChangefreq {
   return route.path.endsWith('-dating') ? 'daily' : 'weekly';
 }
 
-export function generateSitemapXml(lastmod: string = SITEMAP_LASTMOD): string {
-  const safeLastmod = /^\d{4}-\d{2}-\d{2}$/.test(lastmod)
-    ? lastmod
-    : new Date().toISOString().split('T')[0];
-
-  const rootEntry = `  <url>
+function buildUrlSetXml(routes: SeoRouteConfig[], includeRoot: boolean, safeLastmod: string): string {
+  const rootEntry = includeRoot
+    ? `  <url>
     <loc>${SITE_ORIGIN}/</loc>
     <lastmod>${safeLastmod}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.00</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="${SITE_ORIGIN}/" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="${SITE_ORIGIN}/" />
-    <image:image>
-      <image:loc>${SITE_ORIGIN}/pwa-512x512.png</image:loc>
-      <image:title>${escapeXml("Pendo — Kenya's #1 Dating & Matchmaking App")}</image:title>
-      <image:caption>${escapeXml('Verified Kenyan singles across Nairobi, Mombasa, Kisumu, Nakuru, Eldoret & Diaspora')}</image:caption>
-    </image:image>
-  </url>`;
+  </url>\n`
+    : '';
 
-  // Sort Kenyan city directory & community routes by priority descending so Googlebot discovers top hubs first
-  const sortedRoutes = [...SEO_ROUTES].sort(
+  const sortedRoutes = [...routes].sort(
     (a, b) => Number.parseFloat(getSitemapPriority(b)) - Number.parseFloat(getSitemapPriority(a))
   );
 
-  const routeEntries = sortedRoutes.map(route => {
-    const url = `${SITE_ORIGIN}${route.path}`;
-    const priority = getSitemapPriority(route);
-    const changefreq = getSitemapChangefreq(route);
-    const safeTitle = escapeXml(route.h1);
-    const safeCaption = escapeXml(route.description);
-
-    return `  <url>
+  const routeEntries = sortedRoutes
+    .map((route) => {
+      const url = `${SITE_ORIGIN}${route.path}`;
+      const priority = getSitemapPriority(route);
+      const changefreq = getSitemapChangefreq(route);
+      return `  <url>
     <loc>${escapeXml(url)}</loc>
     <lastmod>${safeLastmod}</lastmod>
     <changefreq>${changefreq}</changefreq>
     <priority>${priority}</priority>
-    <xhtml:link rel="alternate" hreflang="en-KE" href="${escapeXml(url)}" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(url)}" />
-    <image:image>
-      <image:loc>${SITE_ORIGIN}/pwa-512x512.png</image:loc>
-      <image:title>${safeTitle}</image:title>
-      <image:caption>${safeCaption}</image:caption>
-    </image:image>
   </url>`;
-  }).join('\n');
+    })
+    .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
-${rootEntry}
-${routeEntries}
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${rootEntry}${routeEntries}
 </urlset>
 `;
 }
 
-export function generateSitemapIndexXml(lastmod: string = SITEMAP_LASTMOD): string {
-  const safeLastmod = /^\d{4}-\d{2}-\d{2}$/.test(lastmod)
+function resolveLastmod(lastmod: string = SITEMAP_LASTMOD): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(lastmod)
     ? lastmod
     : new Date().toISOString().split('T')[0];
+}
+
+export function generateSitemapXml(lastmod: string = SITEMAP_LASTMOD): string {
+  return buildUrlSetXml(SEO_ROUTES, true, resolveLastmod(lastmod));
+}
+
+export function generateCitiesSitemapXml(lastmod: string = SITEMAP_LASTMOD): string {
+  const cityPaths = new Set<string>([
+    '/nairobi-dating',
+    '/mombasa-dating',
+    '/kisumu-dating',
+    '/nakuru-dating',
+    '/eldoret-dating',
+    '/thika-dating',
+    '/diani-dating',
+    '/naivasha-dating',
+    '/nanyuki-dating',
+    '/nyeri-dating',
+    '/machakos-dating',
+    '/swahili-coast-lamu-malindi-dating',
+    '/westlands-kilimani-karen-dating',
+    '/western-kenya-kakamega-bungoma-dating',
+  ]);
+  const cityRoutes = SEO_ROUTES.filter((r) => cityPaths.has(r.path));
+  return buildUrlSetXml(cityRoutes, true, resolveLastmod(lastmod));
+}
+
+export function generateDiasporaSitemapXml(lastmod: string = SITEMAP_LASTMOD): string {
+  const diasporaPaths = new Set<string>(['/kenyan-diaspora', '/diaspora-uk-usa-kenyans']);
+  const diasporaRoutes = SEO_ROUTES.filter((r) => diasporaPaths.has(r.path));
+  return buildUrlSetXml(diasporaRoutes, false, resolveLastmod(lastmod));
+}
+
+export function generateGuidesSitemapXml(lastmod: string = SITEMAP_LASTMOD): string {
+  const guidePaths = new Set<string>([
+    '/free-dating-kenya',
+    '/tinder-bumble-alternative-kenya',
+    '/dating-safety-kenya',
+    '/kenya-dating-statistics',
+    '/online-dating-tips-kenya',
+    '/whatsapp-dating-groups-kenya-alternative',
+    '/alika-rafiki',
+  ]);
+  const guideRoutes = SEO_ROUTES.filter((r) => guidePaths.has(r.path));
+  return buildUrlSetXml(guideRoutes, false, resolveLastmod(lastmod));
+}
+
+export function generateCommunitiesSitemapXml(lastmod: string = SITEMAP_LASTMOD): string {
+  const excluded = new Set<string>([
+    ...Array.from(CITY_SITEMAP_PATHS),
+    '/free-dating-kenya',
+    '/tinder-bumble-alternative-kenya',
+    '/dating-safety-kenya',
+    '/kenya-dating-statistics',
+    '/online-dating-tips-kenya',
+    '/whatsapp-dating-groups-kenya-alternative',
+    '/alika-rafiki',
+  ]);
+  const communityRoutes = SEO_ROUTES.filter((r) => !excluded.has(r.path));
+  return buildUrlSetXml(communityRoutes, false, resolveLastmod(lastmod));
+}
+
+export function generateSitemapIndexXml(lastmod: string = SITEMAP_LASTMOD): string {
+  const safeLastmod = resolveLastmod(lastmod);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <sitemap>
-    <loc>${SITE_ORIGIN}/sitemap.xml</loc>
+    <loc>${SITE_ORIGIN}/sitemaps/cities.xml</loc>
+    <lastmod>${safeLastmod}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${SITE_ORIGIN}/sitemaps/diaspora.xml</loc>
+    <lastmod>${safeLastmod}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${SITE_ORIGIN}/sitemaps/communities.xml</loc>
+    <lastmod>${safeLastmod}</lastmod>
+  </sitemap>
+  <sitemap>
+    <loc>${SITE_ORIGIN}/sitemaps/guides.xml</loc>
     <lastmod>${safeLastmod}</lastmod>
   </sitemap>
 </sitemapindex>
+`;
+}
+
+export function generateRobotsTxt(): string {
+  return `User-agent: Googlebot
+Allow: /
+Allow: /assets/
+Disallow: /api/
+Disallow: /admin
+
+User-agent: Googlebot-Image
+Allow: /
+
+User-agent: Googlebot-Mobile
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: Google-InspectionTool
+Allow: /
+Allow: /assets/
+Disallow: /api/
+Disallow: /admin
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: GoogleOther
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: Bingbot
+Allow: /
+Allow: /assets/
+Disallow: /api/
+Disallow: /admin
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: Applebot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: DuckDuckBot
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: AhrefsBot
+Allow: /
+Disallow: /admin
+
+User-agent: AhrefsSiteAudit
+Allow: /
+Disallow: /admin
+
+User-agent: SemrushBot
+Allow: /
+Disallow: /admin
+
+User-agent: *
+Allow: /
+Allow: /assets/
+Disallow: /api/
+Disallow: /admin
+
+Sitemap: ${SITE_ORIGIN}/sitemap_index.xml
+Sitemap: ${SITE_ORIGIN}/sitemap.xml
+Sitemap: ${SITE_ORIGIN}/sitemaps/cities.xml
+Sitemap: ${SITE_ORIGIN}/sitemaps/diaspora.xml
+Sitemap: ${SITE_ORIGIN}/sitemaps/communities.xml
+Sitemap: ${SITE_ORIGIN}/sitemaps/guides.xml
 `;
 }
 
@@ -770,21 +1034,27 @@ export function getRouteEditorialData(route: SeoRouteConfig | null): RouteEditor
     '/tinder-bumble-alternative-kenya': { href: '/tinder-bumble-alternative-kenya', anchorText: 'Compare Pendo vs Tinder & Bumble in Kenya' },
     '/dating-safety-kenya': { href: '/dating-safety-kenya', anchorText: 'Pendo Ngao Anti-Catfish & Live Date Safety' },
     '/kenya-dating-statistics': { href: '/kenya-dating-statistics', anchorText: '2026 Kenya Online Dating Trust Report' },
+    '/westlands-kilimani-karen-dating': { href: '/westlands-kilimani-karen-dating', anchorText: 'Westlands, Kilimani & Karen Upscale Nairobi Singles' },
+    '/western-kenya-kakamega-bungoma-dating': { href: '/western-kenya-kakamega-bungoma-dating', anchorText: 'Kakamega, Bungoma & Western Kenya Singles' },
+    '/single-parents-dating-kenya': { href: '/single-parents-dating-kenya', anchorText: 'Single Mums & Single Dads Dating in Kenya' },
+    '/online-dating-tips-kenya': { href: '/online-dating-tips-kenya', anchorText: 'Kenya Online Dating Guide & First-Date Spots' },
+    '/kenyan-professional-singles': { href: '/kenyan-professional-singles', anchorText: 'Kenyan Doctors, Tech & Corporate Professionals' },
+    '/whatsapp-dating-groups-kenya-alternative': { href: '/whatsapp-dating-groups-kenya-alternative', anchorText: 'Safe Alternative to Kenyan WhatsApp Dating Groups' },
   };
 
   let clusterPaths: string[] = ['/free-dating-kenya', '/dating-safety-kenya', '/nairobi-dating', '/vibe-circles'];
   if (['/mombasa-dating', '/diani-dating', '/swahili-coast-lamu-malindi-dating'].includes(route.path)) {
     clusterPaths = ['/mombasa-dating', '/diani-dating', '/swahili-coast-lamu-malindi-dating', '/muslim-dating-kenya'];
-  } else if (['/kilimani-mums', '/mama-wa-harrier', '/ben10-dating-kenya', '/wababa-soft-life-kenya', '/vibe-circles'].includes(route.path)) {
-    clusterPaths = ['/kilimani-mums', '/mama-wa-harrier', '/ben10-dating-kenya', '/wababa-soft-life-kenya', '/vibe-circles'];
-  } else if (['/serious-relationships-kenya', '/christian-dating-kenya', '/muslim-dating-kenya', '/mature-dating-over-30-kenya'].includes(route.path)) {
-    clusterPaths = ['/serious-relationships-kenya', '/christian-dating-kenya', '/muslim-dating-kenya', '/mature-dating-over-30-kenya'];
+  } else if (['/kilimani-mums', '/mama-wa-harrier', '/ben10-dating-kenya', '/wababa-soft-life-kenya', '/vibe-circles', '/westlands-kilimani-karen-dating'].includes(route.path)) {
+    clusterPaths = ['/westlands-kilimani-karen-dating', '/kilimani-mums', '/mama-wa-harrier', '/ben10-dating-kenya', '/wababa-soft-life-kenya', '/vibe-circles'];
+  } else if (['/serious-relationships-kenya', '/christian-dating-kenya', '/muslim-dating-kenya', '/mature-dating-over-30-kenya', '/single-parents-dating-kenya', '/kenyan-professional-singles'].includes(route.path)) {
+    clusterPaths = ['/serious-relationships-kenya', '/kenyan-professional-singles', '/single-parents-dating-kenya', '/christian-dating-kenya', '/muslim-dating-kenya', '/mature-dating-over-30-kenya'];
   } else if (['/kenyan-diaspora', '/diaspora-uk-usa-kenyans'].includes(route.path)) {
     clusterPaths = ['/kenyan-diaspora', '/diaspora-uk-usa-kenyans', '/nairobi-dating', '/dating-safety-kenya'];
-  } else if (['/kisumu-dating', '/nakuru-dating', '/eldoret-dating', '/naivasha-dating', '/nanyuki-dating', '/nyeri-dating', '/thika-dating', '/machakos-dating', '/campus-dating-kenya'].includes(route.path)) {
-    clusterPaths = ['/nairobi-dating', '/kisumu-dating', '/nakuru-dating', '/eldoret-dating', '/campus-dating-kenya', '/naivasha-dating'];
-  } else if (['/free-dating-kenya', '/tinder-bumble-alternative-kenya', '/dating-safety-kenya', '/kenya-dating-statistics'].includes(route.path)) {
-    clusterPaths = ['/free-dating-kenya', '/tinder-bumble-alternative-kenya', '/dating-safety-kenya', '/kenya-dating-statistics', '/nairobi-dating'];
+  } else if (['/kisumu-dating', '/nakuru-dating', '/eldoret-dating', '/naivasha-dating', '/nanyuki-dating', '/nyeri-dating', '/thika-dating', '/machakos-dating', '/campus-dating-kenya', '/western-kenya-kakamega-bungoma-dating'].includes(route.path)) {
+    clusterPaths = ['/nairobi-dating', '/kisumu-dating', '/western-kenya-kakamega-bungoma-dating', '/nakuru-dating', '/eldoret-dating', '/campus-dating-kenya'];
+  } else if (['/free-dating-kenya', '/tinder-bumble-alternative-kenya', '/dating-safety-kenya', '/kenya-dating-statistics', '/online-dating-tips-kenya', '/whatsapp-dating-groups-kenya-alternative'].includes(route.path)) {
+    clusterPaths = ['/free-dating-kenya', '/whatsapp-dating-groups-kenya-alternative', '/online-dating-tips-kenya', '/tinder-bumble-alternative-kenya', '/dating-safety-kenya', '/kenya-dating-statistics'];
   }
 
   const orderedCandidatePaths = Array.from(

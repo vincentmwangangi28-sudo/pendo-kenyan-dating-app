@@ -242,6 +242,7 @@ export const HangoutSpots: React.FC<HangoutSpotsProps> = ({ venues: initialVenue
               value={searchCityQuery}
               onChange={(e) => setSearchCityQuery(e.target.value)}
               placeholder="🔍 Search & Add any global city..."
+              aria-label="Search and add global city"
               className="w-full text-xs bg-slate-50 hover:bg-slate-100 focus:bg-white pl-3 pr-8 py-2 border border-slate-200 rounded-xl focus:border-rose-400 focus:ring-1 focus:ring-rose-400 outline-none transition text-slate-850 font-semibold"
               disabled={isSearchingCity}
             />
@@ -260,12 +261,12 @@ export const HangoutSpots: React.FC<HangoutSpotsProps> = ({ venues: initialVenue
           </button>
         </form>
         {searchCityError && (
-          <p className="text-[10px] text-rose-500 font-bold px-1 mb-2.5 animate-fade-in">{searchCityError}</p>
+          <p className="text-[10px] text-rose-600 font-bold px-1 mb-2.5 animate-fade-in">{searchCityError}</p>
         )}
 
         {/* Dynamic Location Picker in 5 Kenyan Counties */}
         <div className="flex items-center gap-2 mb-3">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest shrink-0">Active:</label>
+          <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest shrink-0">Active:</span>
           <div className="flex gap-1 overflow-x-auto no-scrollbar py-0.5 flex-1">
             {cities.map(city => (
               <button

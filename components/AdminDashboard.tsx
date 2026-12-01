@@ -23,7 +23,16 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../services/firebase';
 import { safeStorage } from '../services/storage';
 import { ADMIN_DISPLAY_NAME, ADMIN_EMAIL, AuthLikeUser, isVincentAdminUser } from '../src/lib/adminAuth';
-import { CANONICAL_URLS, LEGACY_REDIRECT_MAP, SITE_ORIGIN, generateSitemapIndexXml, generateSitemapXml } from '../src/lib/seoRoutes';
+import {
+  CANONICAL_URLS,
+  LEGACY_REDIRECT_MAP,
+  SITE_ORIGIN,
+  generateSitemapIndexXml,
+  generateSitemapXml,
+  generateCitiesSitemapXml,
+  generateCommunitiesSitemapXml,
+  generateRobotsTxt,
+} from '../src/lib/seoRoutes';
 
 interface AdminDashboardProps {
   authUser: AuthLikeUser | null;
@@ -109,39 +118,7 @@ const GOOGLE_SCHEMA_JSONLD = `{
   ]
 }`;
 
-const CLEAN_ROBOTS_TXT = `User-agent: Googlebot
-Allow: /
-Disallow: /api/
-Disallow: /admin
-
-User-agent: Googlebot-Image
-Allow: /
-
-User-agent: Google-InspectionTool
-Allow: /
-Disallow: /api/
-Disallow: /admin
-
-User-agent: Bingbot
-Allow: /
-Disallow: /api/
-Disallow: /admin
-
-User-agent: AhrefsBot
-Allow: /
-Disallow: /admin
-
-User-agent: AhrefsSiteAudit
-Allow: /
-Disallow: /admin
-
-User-agent: *
-Allow: /
-Disallow: /api/
-Disallow: /admin
-
-Sitemap: https://www.pendo.website/sitemap.xml
-Sitemap: https://www.pendo.website/sitemap_index.xml`;
+const CLEAN_ROBOTS_TXT = generateRobotsTxt().trim();
 
 const INDEXNOW_PAYLOAD_JSON = JSON.stringify(
   {
@@ -264,6 +241,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const sitemapXml = useMemo(() => generateSitemapXml(), []);
   const sitemapIndexXml = useMemo(() => generateSitemapIndexXml(), []);
+  const citiesSitemapXml = useMemo(() => generateCitiesSitemapXml(), []);
+  const communitiesSitemapXml = useMemo(() => generateCommunitiesSitemapXml(), []);
 
   const assetLinksJson = useMemo(
     () =>
@@ -1001,7 +980,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
                 <CopyFieldCard
                   id="gsc_sitemap_url"
-                  label="Google Search Console -> Sitemaps (Primary Sitemap URL)"
+                  label="Google Search Console -> Sitemaps (Master Sitemap URL)"
                   hint="Paste into Search Console -> Indexing -> Sitemaps -> Add a new sitemap."
                   value={`${SITE_ORIGIN}/sitemap.xml`}
                   copiedId={copiedId}
@@ -1009,9 +988,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 />
                 <CopyFieldCard
                   id="gsc_sitemap_index_url"
-                  label="Google Search Console -> Sitemaps (Sitemap Index URL)"
-                  hint="Optional secondary sitemap index referencing /sitemap.xml."
+                  label="Google Search Console -> Sitemaps (Dynamic Sitemap Index URL)"
+                  hint="Auto-generated sitemap index linking /sitemaps/cities.xml, diaspora.xml, communities.xml & guides.xml."
                   value={`${SITE_ORIGIN}/sitemap_index.xml`}
+                  copiedId={copiedId}
+                  onCopy={handleCopy}
+                />
+                <CopyFieldCard
+                  id="gsc_sitemap_cities_url"
+                  label="Google Search Console -> Sitemaps (Dynamic Cities Sitemap)"
+                  hint="Auto-generated Kenyan Cities & Regional Dating Hubs sitemap."
+                  value={`${SITE_ORIGIN}/sitemaps/cities.xml`}
+                  copiedId={copiedId}
+                  onCopy={handleCopy}
+                />
+                <CopyFieldCard
+                  id="gsc_sitemap_communities_url"
+                  label="Google Search Console -> Sitemaps (Dynamic Communities & Guides)"
+                  hint="Auto-generated Kenyan Vibe Circles, Campus & Faith Communities sitemap."
+                  value={`${SITE_ORIGIN}/sitemaps/communities.xml`}
                   copiedId={copiedId}
                   onCopy={handleCopy}
                 />
@@ -1072,8 +1067,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <CopyFieldCard
                   id="full_sitemap_xml"
                   label={`Full Generated Google Sitemap XML (All ${CANONICAL_URLS.length} Canonical URLs)`}
-                  hint="Hosted live at /sitemap.xml with hreflang en-KE and image tags."
+                  hint="Hosted live at /sitemap.xml in clean Sitemap 0.9 XML."
                   value={sitemapXml}
+                  multiline
+                  copiedId={copiedId}
+                  onCopy={handleCopy}
+                />
+                <CopyFieldCard
+                  id="sitemap_index_xml"
+                  label="Generated Sitemap Index XML + Segmented Sitemaps"
+                  hint="Hosted at /sitemap_index.xml (links /sitemap-cities.xml & /sitemap-communities.xml)."
+                  value={`${sitemapIndexXml}\n\n<!-- /sitemap-cities.xml -->\n${citiesSitemapXml}\n\n<!-- /sitemap-communities.xml -->\n${communitiesSitemapXml}`}
                   multiline
                   copiedId={copiedId}
                   onCopy={handleCopy}

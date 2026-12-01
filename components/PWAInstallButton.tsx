@@ -39,22 +39,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   if (variant === 'banner') {
     return (
       <>
-        <div className={`relative overflow-hidden rounded-2xl bg-gradient-to-r from-rose-600 via-rose-500 to-amber-600 p-3.5 text-white shadow-lg ${className}`}>
+        <div className={`relative overflow-hidden rounded-2xl bg-gradient-to-r from-rose-700 via-rose-800 to-slate-900 border border-white/25 p-3.5 text-white shadow-lg ${className}`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
-                <Smartphone className="h-5 w-5 text-white" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                <Smartphone className="h-5 w-5 text-white" aria-hidden="true" />
               </div>
               <div className="text-left">
                 <p className="text-xs font-black tracking-tight text-white">Install Pendo Kenya App</p>
-                <p className="text-[10px] text-white font-medium leading-tight">Instant voice lounges, free Zawadi gifts & offline access</p>
+                <p className="text-[10px] text-slate-100 font-medium leading-tight">Instant voice lounges, free Zawadi gifts &amp; offline access</p>
               </div>
             </div>
             <button
+              type="button"
               onClick={handleInstallClick}
-              className="flex items-center gap-1.5 shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-black text-rose-600 shadow-sm transition hover:bg-rose-50 active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs font-black text-rose-700 shadow-sm transition hover:bg-rose-50 active:scale-95 cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{isIOS ? 'Install' : 'Add App'}</span>
             </button>
           </div>
@@ -72,10 +73,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   <h3 className="text-sm font-bold text-slate-900">Install Pendo on iPhone / iPad</h3>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  aria-label="Close iOS install guide"
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
                 >
-                  <X size={16} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
 
@@ -131,10 +134,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <h3 className="text-sm font-bold text-slate-900">Install Pendo on iOS</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                aria-label="Close iOS install guide"
+                className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
               >
-                <X size={16} />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
 

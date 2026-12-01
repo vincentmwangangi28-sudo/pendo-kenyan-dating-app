@@ -6,7 +6,15 @@ import { spawn } from 'node:child_process';
 import { WebSocket } from 'ws';
 import { calculateTrustScore } from '../src/lib/trustScore.ts';
 import { scoreVibeCompatibilityQuiz } from '../src/lib/vibeCirclesData.ts';
-import { CANONICAL_URLS, SEO_ROUTES, generateSitemapXml, generateSitemapIndexXml } from '../src/lib/seoRoutes.ts';
+import {
+  CANONICAL_URLS,
+  SEO_ROUTES,
+  generateSitemapXml,
+  generateCitiesSitemapXml,
+  generateCommunitiesSitemapXml,
+  generateSitemapIndexXml,
+  generateRobotsTxt,
+} from '../src/lib/seoRoutes.ts';
 import { isVincentAdminUser } from '../src/lib/adminAuth.ts';
 
 const WORKDIR = process.cwd();
@@ -103,14 +111,23 @@ async function runUnitAndStaticChecks() {
   assert.equal(isVincentAdminUser({ uid: '3', email: 'vincentmwangangi28@gmail.com', isAnonymous: false, emailVerified: false }), false);
   assert.equal(isVincentAdminUser({ uid: '4', email: 'vincentmwangangi28@gmail.com', isAnonymous: false, emailVerified: true }), true);
 
-  // Sitemap parity, anti-cannibalization & 31 canonical routes (root + 30 hubs)
-  assert.equal(CANONICAL_URLS.length, 31, 'Expected 31 canonical URLs (root + 30 subroutes)');
+  // Sitemap parity, anti-cannibalization & 37 canonical routes (root + 36 hubs)
+  assert.equal(CANONICAL_URLS.length, 37, 'Expected 37 canonical URLs (root + 36 subroutes)');
   const sitemapXml = generateSitemapXml();
+  const citiesSitemapXml = generateCitiesSitemapXml();
+  const communitiesSitemapXml = generateCommunitiesSitemapXml();
   const sitemapIndexXml = generateSitemapIndexXml();
+  const expectedRobots = generateRobotsTxt();
   const publicSitemap = fs.readFileSync(path.join(WORKDIR, 'public', 'sitemap.xml'), 'utf8');
+  const publicCitiesSitemap = fs.readFileSync(path.join(WORKDIR, 'public', 'sitemap-cities.xml'), 'utf8');
+  const publicCommunitiesSitemap = fs.readFileSync(path.join(WORKDIR, 'public', 'sitemap-communities.xml'), 'utf8');
   const publicSitemapIndex = fs.readFileSync(path.join(WORKDIR, 'public', 'sitemap_index.xml'), 'utf8');
+  const publicRobots = fs.readFileSync(path.join(WORKDIR, 'public', 'robots.txt'), 'utf8');
   assert.equal(publicSitemap, sitemapXml, 'public/sitemap.xml must match generateSitemapXml()');
+  assert.equal(publicCitiesSitemap, citiesSitemapXml, 'public/sitemap-cities.xml must match generateCitiesSitemapXml()');
+  assert.equal(publicCommunitiesSitemap, communitiesSitemapXml, 'public/sitemap-communities.xml must match generateCommunitiesSitemapXml()');
   assert.equal(publicSitemapIndex, sitemapIndexXml, 'public/sitemap_index.xml must match generateSitemapIndexXml()');
+  assert.equal(publicRobots, expectedRobots, 'public/robots.txt must match generateRobotsTxt()');
 
   for (const requiredPath of [
     '/campus-dating-kenya',
@@ -122,6 +139,12 @@ async function runUnitAndStaticChecks() {
     '/mature-dating-over-30-kenya',
     '/swahili-coast-lamu-malindi-dating',
     '/kenya-dating-statistics',
+    '/westlands-kilimani-karen-dating',
+    '/western-kenya-kakamega-bungoma-dating',
+    '/single-parents-dating-kenya',
+    '/online-dating-tips-kenya',
+    '/kenyan-professional-singles',
+    '/whatsapp-dating-groups-kenya-alternative',
   ]) {
     assert.ok(SEO_ROUTES.some((r) => r.path === requiredPath), `Missing SEO route ${requiredPath}`);
     assert.ok(sitemapXml.includes(`https://www.pendo.website${requiredPath}`), `Missing ${requiredPath} in sitemap`);
@@ -130,7 +153,16 @@ async function runUnitAndStaticChecks() {
   // Dist artifact checks
   assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'server.cjs')), 'dist/server.cjs missing (run npm run build first)');
   assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'index.html')), 'dist/index.html missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'robots.txt')), 'dist/robots.txt missing');
   assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemap.xml')), 'dist/sitemap.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemap-cities.xml')), 'dist/sitemap-cities.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemap-diaspora.xml')), 'dist/sitemap-diaspora.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemap-communities.xml')), 'dist/sitemap-communities.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemap-guides.xml')), 'dist/sitemap-guides.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemaps', 'cities.xml')), 'dist/sitemaps/cities.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemaps', 'diaspora.xml')), 'dist/sitemaps/diaspora.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemaps', 'communities.xml')), 'dist/sitemaps/communities.xml missing');
+  assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemaps', 'guides.xml')), 'dist/sitemaps/guides.xml missing');
   assert.ok(fs.existsSync(path.join(WORKDIR, 'dist', 'sitemap_index.xml')), 'dist/sitemap_index.xml missing');
   const distHtmlPaths = [
     { urlPath: '/', filePath: path.join(WORKDIR, 'dist', 'index.html') },
@@ -214,19 +246,48 @@ async function runLiveServerE2E() {
     assert.equal(robotsApex.body.includes('Agentmap:'), false, 'robots.txt must not include invalid Agentmap directive');
     assert.ok(robotsApex.body.includes('Disallow: /admin'), 'robots.txt must disallow /admin');
     assert.ok(robotsApex.body.includes('sitemap_index.xml'), 'robots.txt must declare sitemap_index.xml');
+    assert.ok(robotsApex.body.includes('/sitemaps/cities.xml'), 'robots.txt must declare /sitemaps/cities.xml');
+    assert.ok(robotsApex.body.includes('/sitemaps/communities.xml'), 'robots.txt must declare /sitemaps/communities.xml');
 
-    // Live XML Sitemap, Sitemap Index & .well-known App Store verification endpoints
+    // Live Dynamic Sitemap Service: master, index, /sitemaps/:segment.xml, legacy aliases & status diagnostics
     const liveSitemap = await fetch(`${BASE_URL}/sitemap.xml`);
     assert.equal(liveSitemap.status, 200);
     assert.ok((liveSitemap.headers.get('content-type') || '').includes('application/xml'));
     const liveSitemapText = await liveSitemap.text();
     assert.ok(liveSitemapText.includes('<urlset'));
 
+    for (const segCheck of [
+      { path: '/sitemaps/cities.xml', needle: '/nairobi-dating' },
+      { path: '/sitemaps/diaspora.xml', needle: '/kenyan-diaspora' },
+      { path: '/sitemaps/communities.xml', needle: '/vibe-circles' },
+      { path: '/sitemaps/guides.xml', needle: '/free-dating-kenya' },
+      { path: '/sitemap-cities.xml', needle: '/nairobi-dating' },
+      { path: '/sitemap-communities.xml', needle: '/vibe-circles' },
+    ]) {
+      const res = await fetch(`${BASE_URL}${segCheck.path}`);
+      assert.equal(res.status, 200, `${segCheck.path} must return HTTP 200`);
+      assert.ok((res.headers.get('content-type') || '').includes('application/xml'), `${segCheck.path} must return application/xml`);
+      assert.ok((await res.text()).includes(segCheck.needle), `${segCheck.path} missing ${segCheck.needle}`);
+    }
+
+    const unknownSegment = await fetch(`${BASE_URL}/sitemaps/nonexistent.xml`);
+    assert.equal(unknownSegment.status, 404, 'Unknown dynamic sitemap segment must return 404');
+
+    const statusRes = await fetch(`${BASE_URL}/api/sitemaps/status`);
+    assert.equal(statusRes.status, 200);
+    const statusJson = (await statusRes.json()) as any;
+    assert.equal(statusJson.masterUrlCount, 37);
+    assert.equal(statusJson.segments.length, 4);
+
     const liveSitemapIndex = await fetch(`${BASE_URL}/sitemap_index.xml`);
     assert.equal(liveSitemapIndex.status, 200);
     assert.ok((liveSitemapIndex.headers.get('content-type') || '').includes('application/xml'));
     const liveSitemapIndexText = await liveSitemapIndex.text();
     assert.ok(liveSitemapIndexText.includes('<sitemapindex'));
+    assert.ok(liveSitemapIndexText.includes('/sitemaps/cities.xml'));
+    assert.ok(liveSitemapIndexText.includes('/sitemaps/diaspora.xml'));
+    assert.ok(liveSitemapIndexText.includes('/sitemaps/communities.xml'));
+    assert.ok(liveSitemapIndexText.includes('/sitemaps/guides.xml'));
 
     const assetLinksRes = await fetch(`${BASE_URL}/.well-known/assetlinks.json`);
     assert.equal(assetLinksRes.status, 200);

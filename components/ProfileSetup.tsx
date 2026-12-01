@@ -368,14 +368,16 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
             
             <button 
               type="button"
+              aria-label="Upload profile photo"
               className="absolute bottom-0 right-0 bg-rose-600 p-2 rounded-full text-white shadow-lg hover:bg-rose-700 transition-colors z-10"
             >
-              <Camera size={20} />
+              <Camera size={20} aria-hidden="true" />
             </button>
             <input 
               ref={fileInputRef}
               type="file"
               accept="image/*"
+              aria-label="Upload profile photo file"
               className="hidden"
               onChange={handlePhotoUpload}
             />
@@ -399,8 +401,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
              </span>
           ) : (
             <button 
+              type="button"
               onClick={startVerification}
-              className="bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-full hover:bg-slate-800 shadow-md transition-colors"
+              className="bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-full hover:bg-slate-800 shadow-md transition-colors cursor-pointer"
             >
               Verify Me
             </button>
@@ -410,8 +413,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
         {/* Basic Info */}
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Name</label>
+            <label htmlFor="profile-name" className="block text-sm font-medium text-slate-700 mb-1">Name</label>
             <input 
+              id="profile-name"
               type="text" 
               value={profile.name}
               onChange={(e) => setProfile({...profile, name: e.target.value})}
@@ -421,8 +425,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Age</label>
+            <label htmlFor="profile-age" className="block text-sm font-medium text-slate-700 mb-1">Age</label>
             <input 
+              id="profile-age"
               type="number" 
               min={18}
               max={80}
@@ -458,8 +463,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">Interested In</label>
+              <label htmlFor="profile-looking-for" className="block text-sm font-medium text-slate-700 mb-1.5">Interested In</label>
               <select
+                id="profile-looking-for"
                 aria-label="Interested In"
                 value={profile.lookingFor || 'Everyone'}
                 onChange={(e) => setProfile({ ...profile, lookingFor: e.target.value })}
@@ -474,8 +480,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Zodiac Sign</label>
+            <label htmlFor="profile-zodiac" className="block text-sm font-medium text-slate-700 mb-1">Zodiac Sign</label>
             <select 
+              id="profile-zodiac"
               value={profile.zodiacSign || ''}
               onChange={(e) => setProfile({...profile, zodiacSign: e.target.value})}
               className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none bg-white"
@@ -488,8 +495,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Kenyan Vibe Circle</label>
+            <label htmlFor="profile-vibe-circle" className="block text-sm font-medium text-slate-700 mb-1">Kenyan Vibe Circle</label>
             <select 
+              id="profile-vibe-circle"
               value={profile.vibeCircle || ''}
               onChange={(e) => setProfile({...profile, vibeCircle: e.target.value})}
               className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none bg-white"
@@ -504,13 +512,14 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
           {/* Enhanced Location Section */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
             <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <MapPin size={16} className="text-rose-500" /> Location Details
+              <MapPin size={16} className="text-rose-500" aria-hidden="true" /> Location Details
             </h3>
             
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">City</label>
+                <label htmlFor="profile-city" className="block text-xs font-medium text-slate-700 mb-1">City</label>
                 <select 
+                  id="profile-city"
                   value={profile.location}
                   onChange={handleCityChange}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none bg-white text-sm"
@@ -522,8 +531,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Neighborhood (Optional)</label>
+                <label htmlFor="profile-neighborhood" className="block text-xs font-medium text-slate-700 mb-1">Neighborhood (Optional)</label>
                 <input 
+                  id="profile-neighborhood"
                   type="text"
                   value={profile.neighborhood || ''}
                   onChange={(e) => setProfile({...profile, neighborhood: e.target.value})}
@@ -536,18 +546,18 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
             <div className="pt-2 border-t border-slate-200">
                <div className="flex items-center justify-between mb-3 relative">
                  <div className="flex flex-col relative z-0">
-                     <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                       <Navigation size={12} /> High Accuracy GPS
+                     <span className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                       <Navigation size={12} aria-hidden="true" /> High Accuracy GPS
                        <button 
                          type="button" 
                          onClick={() => setShowGpsTooltip(!showGpsTooltip)}
-                         className="text-slate-400 hover:text-rose-500 transition-colors"
+                         className="text-slate-600 hover:text-rose-600 transition-colors cursor-pointer"
                          aria-label="GPS Info"
                        >
-                         <Info size={12} />
+                         <Info size={12} aria-hidden="true" />
                        </button>
-                     </label>
-                     <span className="text-[10px] text-slate-400">
+                     </span>
+                     <span className="text-[10px] text-slate-600">
                         {usingGps ? "Using precise device location" : "Using selected city center"}
                      </span>
                  </div>
@@ -563,15 +573,17 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
                         <div className="w-full h-px bg-slate-700"></div>
                         <div>
                           <span className="font-bold text-slate-300 block mb-0.5">City Center</span>
-                          <span className="text-slate-400 leading-snug">Uses the approximate location of your selected city. Better for privacy.</span>
+                          <span className="text-slate-300 leading-snug">Uses the approximate location of your selected city. Better for privacy.</span>
                         </div>
                       </div>
                       <div className="absolute -top-1.5 left-9 w-3 h-3 bg-slate-900 border-t border-l border-slate-700 rotate-45"></div>
                       <button 
+                        type="button"
                         onClick={() => setShowGpsTooltip(false)}
-                        className="absolute top-2 right-2 text-slate-500 hover:text-white p-1"
+                        aria-label="Close GPS info"
+                        className="absolute top-2 right-2 text-slate-300 hover:text-white p-1 cursor-pointer"
                       >
-                        <X size={12} />
+                        <X size={12} aria-hidden="true" />
                       </button>
                    </div>
                  )}
@@ -579,9 +591,12 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
                  {/* Toggle Switch */}
                  <button 
                     type="button"
+                    role="switch"
+                    aria-checked={usingGps}
+                    aria-label="Toggle High Accuracy GPS"
                     disabled={gettingLocation}
                     onClick={() => usingGps ? handleRemoveLocation() : handleGetLocation()}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${usingGps ? 'bg-rose-600' : 'bg-slate-200'} ${gettingLocation ? 'opacity-70 cursor-wait' : ''}`}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none cursor-pointer ${usingGps ? 'bg-rose-600' : 'bg-slate-300'} ${gettingLocation ? 'opacity-70 cursor-wait' : ''}`}
                     title={usingGps ? "Disable GPS" : "Enable GPS"}
                  >
                     <span 
@@ -613,15 +628,16 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
 
         {/* Bio Section */}
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">About You</label>
+          <label htmlFor="profile-bio" className="block text-sm font-medium text-slate-700 mb-1">About You</label>
           <div className="relative">
             <textarea 
+              id="profile-bio"
               value={profile.bio}
               disabled={isEnhancing}
               onChange={(e) => setProfile({...profile, bio: e.target.value})}
               className={`w-full px-4 py-3 rounded-xl border outline-none min-h-[120px] transition-all duration-500 
                 ${isEnhancing 
-                    ? 'bg-slate-50 text-slate-400 border-slate-200' 
+                    ? 'bg-slate-50 text-slate-500 border-slate-200' 
                     : justPolished 
                         ? 'bg-green-50 text-slate-900 border-green-400 ring-1 ring-green-400' 
                         : 'bg-white border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500'
@@ -630,27 +646,28 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
               placeholder="Tell us about yourself..."
             />
             <button 
+              type="button"
               onClick={handleAIEnhance}
               disabled={isEnhancing || !profile.bio}
-              className={`absolute bottom-3 right-3 text-xs px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all disabled:opacity-50 ${
+              className={`absolute bottom-3 right-3 text-xs px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all disabled:opacity-50 cursor-pointer ${
                   enhancementSuccess 
-                    ? 'bg-green-100 text-green-700' 
-                    : 'bg-rose-100 text-rose-700 hover:bg-rose-200'
+                    ? 'bg-green-100 text-green-800' 
+                    : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
               }`}
             >
               {isEnhancing ? (
                   <>
-                    <Loader2 size={14} className="animate-spin" />
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                     Polishing...
                   </>
               ) : enhancementSuccess ? (
                   <>
-                    <CheckCircle2 size={14} />
+                    <CheckCircle2 size={14} aria-hidden="true" />
                     Polished!
                   </>
               ) : (
                   <>
-                    <Sparkles size={14} />
+                    <Sparkles size={14} aria-hidden="true" />
                     AI Polish
                   </>
               )}
@@ -660,36 +677,39 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
 
         {/* Voice Intro Section */}
         <div className="bg-rose-50 rounded-xl p-4 border border-rose-100">
-          <label className="block text-sm font-bold text-rose-800 mb-2 flex items-center gap-2">
-            <Mic size={16} /> Voice Intro
-          </label>
-          <p className="text-xs text-rose-600/80 mb-3">Record a short greeting (max 15s) to let matches hear your voice.</p>
+          <span className="block text-sm font-bold text-rose-800 mb-2 flex items-center gap-2">
+            <Mic size={16} aria-hidden="true" /> Voice Intro
+          </span>
+          <p className="text-xs text-rose-800 mb-3">Record a short greeting (max 15s) to let matches hear your voice.</p>
           
           <div className="flex items-center gap-3">
             {!audioUrl ? (
               <button 
+                type="button"
                 onClick={isRecording ? stopRecording : startRecording}
-                className={`flex-1 py-3 rounded-lg font-semibold flex items-center justify-center gap-2 transition-all ${
+                className={`flex-1 py-3 rounded-lg font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                   isRecording 
-                    ? 'bg-red-500 text-white animate-pulse' 
-                    : 'bg-white text-rose-600 border border-rose-200 hover:bg-rose-100'
+                    ? 'bg-red-600 text-white animate-pulse' 
+                    : 'bg-white text-rose-700 border border-rose-200 hover:bg-rose-100'
                 }`}
               >
                 {isRecording ? (
-                  <> <Square size={16} fill="currentColor" /> Stop Recording </>
+                  <> <Square size={16} fill="currentColor" aria-hidden="true" /> Stop Recording </>
                 ) : (
-                  <> <Mic size={16} /> Record Intro </>
+                  <> <Mic size={16} aria-hidden="true" /> Record Intro </>
                 )}
               </button>
             ) : (
               <div className="flex-1 flex items-center gap-2 bg-white p-2 rounded-lg border border-rose-200">
                 <audio src={audioUrl} controls className="w-full h-8" />
                 <button 
+                  type="button"
                   onClick={deleteRecording}
-                  className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-full"
+                  className="p-2 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-full cursor-pointer"
                   title="Delete recording"
+                  aria-label="Delete voice intro"
                 >
-                  <Trash2 size={16} />
+                  <Trash2 size={16} aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -744,25 +764,26 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
               Compresses profile thumbnails & pauses heavy animations to save Kenyan mobile bundles.
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={Boolean(profile.dataSaverEnabled)}
-            onClick={() =>
-              setProfile((prev) => ({
-                ...prev,
-                dataSaverEnabled: !prev.dataSaverEnabled,
-                ageVerified: (prev.age || 18) >= 18,
-              }))
-            }
-            className={`min-h-[44px] min-w-[68px] px-3 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
-              profile.dataSaverEnabled
-                ? 'bg-emerald-600 text-white'
-                : 'bg-white border border-slate-300 text-slate-700'
-            }`}
-          >
-            {profile.dataSaverEnabled ? 'ON' : 'OFF'}
-          </button>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(profile.dataSaverEnabled)}
+              aria-label="Toggle Mobile Data Saver Mode"
+              onClick={() =>
+                setProfile((prev) => ({
+                  ...prev,
+                  dataSaverEnabled: !prev.dataSaverEnabled,
+                  ageVerified: (prev.age || 18) >= 18,
+                }))
+              }
+              className={`min-h-[44px] min-w-[68px] px-3 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+                profile.dataSaverEnabled
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-white border border-slate-300 text-slate-700'
+              }`}
+            >
+              {profile.dataSaverEnabled ? 'ON' : 'OFF'}
+            </button>
         </div>
 
         {/* Google Account & Profile Sync Card */}
@@ -779,8 +800,8 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
       {showVerificationModal && (
         <div className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-6 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]">
           <div className="w-full max-w-sm bg-white rounded-3xl overflow-hidden relative shadow-2xl">
-            <button onClick={closeVerification} className="absolute top-4 right-4 z-10 p-2 bg-black/20 hover:bg-black/40 rounded-full text-white transition-colors">
-              <X size={20} />
+            <button type="button" onClick={closeVerification} aria-label="Close selfie verification" className="absolute top-4 right-4 z-10 p-2 bg-black/40 hover:bg-black/60 rounded-full text-white transition-colors cursor-pointer">
+              <X size={20} aria-hidden="true" />
             </button>
             
             {verificationStep === 'camera' && (

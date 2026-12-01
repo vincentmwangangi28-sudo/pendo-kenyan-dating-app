@@ -61,8 +61,8 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
     <div className="flex flex-col h-screen bg-slate-50">
       <div className="bg-white p-4 shadow-sm flex items-center justify-between sticky top-0 z-10">
         <h1 className="text-xl font-bold text-slate-900">Create New Group</h1>
-        <button onClick={onCancel} className="p-2 text-slate-400 hover:bg-slate-100 rounded-full">
-          <X size={24} />
+        <button type="button" onClick={onCancel} aria-label="Close group creation" className="p-2 text-slate-600 hover:bg-slate-100 rounded-full cursor-pointer">
+          <X size={24} aria-hidden="true" />
         </button>
       </div>
 
@@ -85,14 +85,15 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
         {showImageGen && (
             <div className="bg-white border border-rose-100 rounded-xl p-4 shadow-lg animate-fade-in">
                 <div className="flex justify-between items-center mb-2">
-                    <h4 className="font-bold text-sm text-rose-600 flex items-center gap-2"><Sparkles size={14} /> Generate Cover Image</h4>
-                    <button onClick={() => setShowImageGen(false)}><X size={16} className="text-slate-400" /></button>
+                    <h4 className="font-bold text-sm text-rose-600 flex items-center gap-2"><Sparkles size={14} aria-hidden="true" /> Generate Cover Image</h4>
+                    <button type="button" onClick={() => setShowImageGen(false)} aria-label="Close cover image generator" className="cursor-pointer"><X size={16} className="text-slate-600" aria-hidden="true" /></button>
                 </div>
                 <input 
                     type="text"
                     value={imagePrompt}
                     onChange={(e) => setImagePrompt(e.target.value)}
                     placeholder="e.g., A happy group hiking on Mt Kenya..."
+                    aria-label="Cover image prompt"
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm mb-3 outline-none focus:border-rose-500"
                 />
                 
@@ -121,8 +122,9 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
         )}
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Group Name</label>
+          <label htmlFor="group-name-input" className="block text-sm font-medium text-slate-700 mb-1">Group Name</label>
           <input 
+            id="group-name-input"
             type="text" 
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -132,8 +134,9 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Main Topic</label>
+          <label htmlFor="group-topic-select" className="block text-sm font-medium text-slate-700 mb-1">Main Topic</label>
           <select 
+            id="group-topic-select"
             value={interest}
             onChange={(e) => setInterest(e.target.value)}
             className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-rose-500 outline-none bg-white"
@@ -146,20 +149,22 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Description</label>
+          <label htmlFor="group-desc-textarea" className="block text-sm font-medium text-slate-700 mb-1">Description</label>
           <div className="relative">
             <textarea 
+              id="group-desc-textarea"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What is this community about?"
               className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-rose-500 outline-none min-h-[120px]"
             />
             <button 
+              type="button"
               onClick={handleAIHelp}
               disabled={isGeneratingDesc || !name || !interest}
-              className="absolute bottom-3 right-3 text-xs bg-rose-100 text-rose-700 px-3 py-1.5 rounded-lg flex items-center gap-1 hover:bg-rose-200 transition-colors disabled:opacity-50"
+              className="absolute bottom-3 right-3 text-xs bg-rose-100 text-rose-800 px-3 py-1.5 rounded-lg flex items-center gap-1 hover:bg-rose-200 transition-colors disabled:opacity-50 cursor-pointer"
             >
-              <Sparkles size={14} />
+              <Sparkles size={14} aria-hidden="true" />
               {isGeneratingDesc ? 'Thinking...' : 'AI Help'}
             </button>
           </div>

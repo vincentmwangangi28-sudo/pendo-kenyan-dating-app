@@ -196,6 +196,7 @@ const VideoCallInterface: React.FC<VideoCallProps> = ({ matchName, matchPhoto, o
                   <span className="text-sm font-medium text-slate-100">You are sharing your screen</span>
               </div>
               <button 
+                  type="button"
                   onClick={toggleScreenShare}
                   className="bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 border border-red-500/20 text-xs font-bold px-3 py-1.5 rounded-full transition-colors"
               >
@@ -244,43 +245,53 @@ const VideoCallInterface: React.FC<VideoCallProps> = ({ matchName, matchPhoto, o
       <div className="bg-gradient-to-t from-black/90 via-black/50 to-transparent pb-8 pt-4">
         <div className="flex items-center justify-center gap-4 px-4 overflow-x-auto no-scrollbar">
           <button 
+            type="button"
             onClick={toggleVideo}
             className={`p-4 rounded-full transition-all flex-shrink-0 ${isVideoOff ? 'bg-white text-slate-900' : 'bg-white/20 text-white hover:bg-white/30'}`}
             title={isVideoOff ? "Turn Video On" : "Turn Video Off"}
+            aria-label={isVideoOff ? "Turn Video On" : "Turn Video Off"}
           >
-            {isVideoOff ? <VideoOff size={24} /> : <Video size={24} />}
+            {isVideoOff ? <VideoOff size={24} aria-hidden="true" /> : <Video size={24} aria-hidden="true" />}
           </button>
           
           <button 
+            type="button"
             onClick={toggleMute}
             className={`p-4 rounded-full transition-all flex-shrink-0 ${isMuted ? 'bg-white text-slate-900' : 'bg-white/20 text-white hover:bg-white/30'}`}
             title={isMuted ? "Unmute" : "Mute"}
+            aria-label={isMuted ? "Unmute" : "Mute"}
           >
-            {isMuted ? <MicOff size={24} /> : <Mic size={24} />}
+            {isMuted ? <MicOff size={24} aria-hidden="true" /> : <Mic size={24} aria-hidden="true" />}
           </button>
 
           <button 
+            type="button"
             onClick={toggleScreenShare}
             className={`p-4 rounded-full transition-all flex-shrink-0 ${isScreenSharing ? 'bg-blue-500 text-white' : 'bg-white/20 text-white hover:bg-white/30'}`}
             title={isScreenSharing ? "Stop Sharing" : "Share Screen"}
+            aria-label={isScreenSharing ? "Stop Sharing" : "Share Screen"}
           >
-            {isScreenSharing ? <MonitorOff size={24} /> : <Monitor size={24} />}
+            {isScreenSharing ? <MonitorOff size={24} aria-hidden="true" /> : <Monitor size={24} aria-hidden="true" />}
           </button>
 
           <button 
+            type="button"
             onClick={toggleHandRaise}
             className={`p-4 rounded-full transition-all flex-shrink-0 ${isHandRaised ? 'bg-yellow-400 text-slate-900' : 'bg-white/20 text-white hover:bg-white/30'}`}
             title="Raise Hand"
+            aria-label="Raise Hand"
           >
-            <Hand size={24} />
+            <Hand size={24} aria-hidden="true" />
           </button>
 
           <button 
+            type="button"
             onClick={onEndCall}
             className="p-4 rounded-full bg-red-600 text-white hover:bg-red-700 shadow-lg shadow-red-900/50 scale-110 active:scale-95 transition-all flex-shrink-0 ml-2"
             title="End Call"
+            aria-label="End Call"
           >
-            <PhoneOff size={28} />
+            <PhoneOff size={28} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -811,8 +822,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
       {showGroupMembers && isGroup && (
         <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center animate-fade-in">
           <div className="bg-white w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl relative animate-slide-up max-h-[80vh] flex flex-col">
-            <button onClick={() => setShowGroupMembers(false)} className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full text-slate-400">
-              <X size={20} />
+            <button type="button" onClick={() => setShowGroupMembers(false)} aria-label="Close group members" className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full text-slate-500">
+              <X size={20} aria-hidden="true" />
             </button>
             <div className="flex items-center gap-3 mb-6">
               <div className="bg-rose-100 p-3 rounded-full text-rose-600"><UsersIcon size={24} /></div>
@@ -837,8 +848,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
       {showGiftModal && matchProfile && (
         <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 animate-fade-in">
           <div className="bg-white w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl relative animate-slide-up max-h-[85vh] flex flex-col">
-            <button onClick={() => setShowGiftModal(false)} className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full text-slate-400">
-              <X size={20} />
+            <button type="button" onClick={() => setShowGiftModal(false)} aria-label="Close Zawadi gift modal" className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full text-slate-500">
+              <X size={20} aria-hidden="true" />
             </button>
             <div className="flex items-center gap-3 mb-4">
               <div className="bg-rose-100 p-2.5 rounded-full text-rose-600"><Gift size={22} /></div>
@@ -882,17 +893,17 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
       {showDateModal && matchProfile && (
         <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 animate-fade-in">
           <div className="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl relative animate-slide-up">
-            <button onClick={() => setShowDateModal(false)} className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full text-slate-400"><MoreVertical size={20} className="rotate-90" /></button>
+            <button type="button" onClick={() => setShowDateModal(false)} aria-label="Close date ideas" className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full text-slate-500"><X size={20} aria-hidden="true" /></button>
             <div className="flex items-center justify-between mb-4 pr-10">
-              <div className="flex items-center gap-3 text-rose-600"><Calendar size={28} /><h3 className="text-xl font-bold leading-none">Date Ideas<br/><span className="text-sm font-normal text-slate-500">in {matchProfile.location}</span></h3></div>
-              <button onClick={() => handleDateIdeas(true)} disabled={loadingDate} className="p-2 bg-slate-50 hover:bg-slate-100 rounded-full text-slate-500 hover:text-rose-600 transition-colors"><RefreshCw size={18} className={loadingDate ? "animate-spin" : ""} /></button>
+              <div className="flex items-center gap-3 text-rose-600"><Calendar size={28} aria-hidden="true" /><h3 className="text-xl font-bold leading-none">Date Ideas<br/><span className="text-sm font-normal text-slate-500">in {matchProfile.location}</span></h3></div>
+              <button type="button" onClick={() => handleDateIdeas(true)} disabled={loadingDate} aria-label="Refresh date ideas" className="p-2 bg-slate-50 hover:bg-slate-100 rounded-full text-slate-500 hover:text-rose-600 transition-colors"><RefreshCw size={18} aria-hidden="true" className={loadingDate ? "animate-spin" : ""} /></button>
             </div>
             <div className="min-h-[150px]">
-              {loadingDate ? <div className="flex flex-col items-center justify-center h-40 gap-3 text-slate-400"><Loader2 size={32} className="animate-spin text-rose-500" /><p className="text-sm">Consulting Cupid AI...</p></div> : <div className="prose prose-sm prose-rose text-slate-600 whitespace-pre-wrap leading-relaxed bg-rose-50 p-4 rounded-xl border border-rose-100 max-h-[40vh] overflow-y-auto">{dateIdeas}</div>}
+              {loadingDate ? <div className="flex flex-col items-center justify-center h-40 gap-3 text-slate-500"><Loader2 size={32} className="animate-spin text-rose-500" /><p className="text-sm">Consulting Cupid AI...</p></div> : <div className="prose prose-sm prose-rose text-slate-600 whitespace-pre-wrap leading-relaxed bg-rose-50 p-4 rounded-xl border border-rose-100 max-h-[40vh] overflow-y-auto">{dateIdeas}</div>}
             </div>
             <div className="mt-6 flex gap-3">
-              <button onClick={() => { if (dateIdeas) { onSendMessage(`Hey, check out these date ideas I found: \n\n${dateIdeas}`); setShowDateModal(false); } }} className="flex-1 bg-rose-600 text-white py-3 rounded-xl font-semibold shadow-lg shadow-rose-200 active:scale-95 transition-transform">Send to {matchProfile.name}</button>
-              <button onClick={() => setShowDateModal(false)} className="px-6 py-3 bg-slate-100 text-slate-700 rounded-xl font-semibold hover:bg-slate-200">Close</button>
+              <button type="button" onClick={() => { if (dateIdeas) { onSendMessage(`Hey, check out these date ideas I found: \n\n${dateIdeas}`); setShowDateModal(false); } }} className="flex-1 bg-rose-600 text-white py-3 rounded-xl font-semibold shadow-lg shadow-rose-200 active:scale-95 transition-transform">Send to {matchProfile.name}</button>
+              <button type="button" onClick={() => setShowDateModal(false)} className="px-6 py-3 bg-slate-100 text-slate-700 rounded-xl font-semibold hover:bg-slate-200">Close</button>
             </div>
           </div>
         </div>
@@ -900,16 +911,16 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
 
       <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white/80 backdrop-blur-md z-10">
         <div className="flex items-center gap-3">
-          <button onClick={onBack} className="p-2 -ml-2 hover:bg-slate-100 rounded-full"><ChevronLeft size={24} className="text-slate-600" /></button>
+          <button type="button" onClick={onBack} aria-label="Back to chats" className="p-2 -ml-2 hover:bg-slate-100 rounded-full"><ChevronLeft size={24} className="text-slate-600" aria-hidden="true" /></button>
           <div onClick={() => isGroup && setShowGroupMembers(true)} className={`flex items-center gap-3 ${isGroup ? 'cursor-pointer hover:opacity-70 transition-opacity' : ''}`}>
-            <img src={session.matchPhoto} alt="" className={`object-cover border border-slate-200 ${isGroup ? 'w-10 h-10 rounded-lg' : 'w-10 h-10 rounded-full'}`} />
+            <img src={session.matchPhoto} alt={session.matchName} className={`object-cover border border-slate-200 ${isGroup ? 'w-10 h-10 rounded-lg' : 'w-10 h-10 rounded-full'}`} />
             <div>
               <h3 className="font-bold text-slate-900 text-sm leading-tight flex items-center gap-1">
                 {session.matchName}
-                {!isGroup && matchProfile?.isVerified && <ShieldCheck size={14} className="text-emerald-600" />}
-                {isGroup && <UsersIcon size={12} className="text-slate-400" />}
+                {!isGroup && matchProfile?.isVerified && <ShieldCheck size={14} className="text-emerald-600" aria-hidden="true" />}
+                {isGroup && <UsersIcon size={12} className="text-slate-500" aria-hidden="true" />}
               </h3>
-              <span className="text-xs text-emerald-600 font-medium">
+              <span className="text-xs text-emerald-700 font-medium">
                 {isGroup ? `${MOCK_GROUP_MEMBERS.length} members` : `Online · ${matchProfile?.location || 'Kenya'}`}
               </span>
             </div>
@@ -920,26 +931,30 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
             <>
               {onOpenSafetyCheckin && (
                 <button
+                  type="button"
                   onClick={() => onOpenSafetyCheckin(session.matchName)}
                   className="p-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-full transition-colors"
                   title="Live Date Safety Check-In"
+                  aria-label="Live Date Safety Check-In"
                 >
-                  <ShieldCheck size={19} />
+                  <ShieldCheck size={19} aria-hidden="true" />
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => onStartVoiceCall ? onStartVoiceCall(matchProfile || null) : null}
                 className="p-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-full transition-colors"
                 title="1-on-1 Voice Call"
+                aria-label="Start 1-on-1 Voice Call"
               >
-                <Phone size={19} />
+                <Phone size={19} aria-hidden="true" />
               </button>
-              <button onClick={() => setIsInCall(true)} className="p-2 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-full transition-colors" title="Video Call"><Video size={20} /></button>
-              <button onClick={() => handleDateIdeas(false)} className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-full transition-colors" title="AI Date Ideas"><Calendar size={20} /></button>
+              <button type="button" onClick={() => setIsInCall(true)} className="p-2 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-full transition-colors" title="Video Call" aria-label="Start Video Call"><Video size={20} aria-hidden="true" /></button>
+              <button type="button" onClick={() => handleDateIdeas(false)} className="p-2 text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-colors" title="AI Date Ideas" aria-label="Get AI Date Ideas"><Calendar size={20} aria-hidden="true" /></button>
             </>
           )}
-          {isGroup && <button onClick={() => setShowGroupMembers(true)} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"><UsersIcon size={20} /></button>}
-          <button onClick={() => setShowOptionsMenu(!showOptionsMenu)} className="p-2 text-slate-400 hover:text-slate-600 rounded-full"><MoreVertical size={20} /></button>
+          {isGroup && <button type="button" onClick={() => setShowGroupMembers(true)} aria-label="View group members" className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-full transition-colors"><UsersIcon size={20} aria-hidden="true" /></button>}
+          <button type="button" onClick={() => setShowOptionsMenu(!showOptionsMenu)} aria-label="Chat options" className="p-2 text-slate-500 hover:text-slate-700 rounded-full"><MoreVertical size={20} aria-hidden="true" /></button>
           
           {/* Options Dropdown */}
           {showOptionsMenu && !isGroup && (
@@ -978,7 +993,9 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
                   <div className={`absolute bottom-full mb-2 z-50 bg-white shadow-xl rounded-full px-2 py-1.5 flex gap-1 animate-scale-up ${msg.senderId === 'me' ? 'right-0' : 'left-0'}`}>
                      {REACTION_EMOJIS.map(emoji => (
                        <button 
+                         type="button"
                          key={emoji}
+                         aria-label={`React with ${emoji}`}
                          onClick={(e) => { e.stopPropagation(); handleReaction(msg.id, emoji); }}
                          className={`w-8 h-8 flex items-center justify-center text-lg rounded-full transition-transform hover:scale-125 active:scale-95 ${userReaction === emoji ? 'bg-blue-100' : 'hover:bg-slate-100'}`}
                        >
@@ -1077,10 +1094,12 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
                   
                   {/* Hidden Hover Button for Desktop easy access */}
                   <button 
+                     type="button"
+                     aria-label="Open message reactions"
                      onClick={(e) => { e.stopPropagation(); setReactionMenuMsgId(msg.id); }}
-                     className={`absolute top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-slate-100 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-slate-200 hover:text-slate-600 ${msg.senderId === 'me' ? '-left-8' : '-right-8'}`}
+                     className={`absolute top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-slate-100 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-slate-200 hover:text-slate-700 ${msg.senderId === 'me' ? '-left-8' : '-right-8'}`}
                   >
-                     <SmilePlus size={14} />
+                     <SmilePlus size={14} aria-hidden="true" />
                   </button>
 
                 </div>
@@ -1127,58 +1146,65 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
               <span className="text-red-500 font-medium text-sm">{formatTime(recordingTime)}</span>
             </div>
             <div className="flex items-center gap-2">
-              <button onClick={cancelRecording} className="p-2 text-slate-500 hover:text-slate-700 bg-white rounded-full">
-                <Trash2 size={16} />
+              <button type="button" onClick={cancelRecording} aria-label="Cancel voice recording" className="p-2 text-slate-600 hover:text-slate-800 bg-white rounded-full">
+                <Trash2 size={16} aria-hidden="true" />
               </button>
-              <button onClick={sendAudioMessage} className="p-2 bg-rose-600 text-white rounded-full hover:bg-rose-700 transform hover:scale-105 transition-all shadow-md shadow-rose-200">
-                <Send size={16} />
+              <button type="button" onClick={sendAudioMessage} aria-label="Send voice note" className="p-2 bg-rose-600 text-white rounded-full hover:bg-rose-700 transform hover:scale-105 transition-all shadow-md shadow-rose-200">
+                <Send size={16} aria-hidden="true" />
               </button>
             </div>
           </div>
         ) : (
           <div className="flex items-center gap-2 w-full">
-            {!isGroup && session.messages.length === 0 && <button onClick={handleAskAI} disabled={loadingAi} className="p-3 rounded-full bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors flex-shrink-0">{loadingAi ? <div className="animate-spin w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full" /> : <Sparkles size={20} />}</button>}
+            {!isGroup && session.messages.length === 0 && <button type="button" onClick={handleAskAI} disabled={loadingAi} aria-label="Get AI icebreaker" className="p-3 rounded-full bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors flex-shrink-0">{loadingAi ? <div className="animate-spin w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full" /> : <Sparkles size={20} aria-hidden="true" />}</button>}
             
             <input 
               type="file" 
               accept="image/*" 
               capture="environment" 
+              aria-label="Upload photo to chat"
               className="hidden" 
               ref={fileInputRef} 
               onChange={handlePhotoSelect} 
             />
             <button 
+              type="button"
               onClick={() => fileInputRef.current?.click()} 
               className="p-3 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors flex-shrink-0"
               title="Camera"
+              aria-label="Upload photo"
             >
-              <Camera size={20} />
+              <Camera size={20} aria-hidden="true" />
             </button>
 
             {!isGroup && (
               <button 
+                type="button"
                 onClick={() => setShowGiftModal(true)} 
                 className="p-3 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 transition-colors flex-shrink-0"
                 title="Send Zawadi Gift"
+                aria-label="Send Zawadi gift"
               >
-                <Gift size={20} />
+                <Gift size={20} aria-hidden="true" />
               </button>
             )}
 
             <div className="flex-1 relative">
-              <input type="text" value={inputText} onChange={(e) => setInputText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSend()} placeholder="Type a message..." className="w-full pl-4 pr-10 py-3 bg-slate-100 rounded-full border-transparent focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none text-sm transition-all" />
+              <input type="text" aria-label="Type a chat message" value={inputText} onChange={(e) => setInputText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSend()} placeholder="Type a message..." className="w-full pl-4 pr-10 py-3 bg-slate-100 rounded-full border-transparent focus:bg-white focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none text-sm transition-all" />
               <button 
+                 type="button"
                  onClick={startRecording}
-                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-rose-500 transition-colors"
+                 aria-label="Record voice note"
+                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-rose-600 transition-colors"
               >
-                 <Mic size={18} />
+                 <Mic size={18} aria-hidden="true" />
               </button>
             </div>
             
             {inputText.trim() ? (
-                <button onClick={handleSend} className="p-3 bg-rose-600 text-white rounded-full hover:bg-rose-700 transition-all shadow-md shadow-rose-200 animate-in zoom-in spin-in-12"><Send size={20} /></button>
+                <button type="button" onClick={handleSend} aria-label="Send message" className="p-3 bg-rose-600 text-white rounded-full hover:bg-rose-700 transition-all shadow-md shadow-rose-200 animate-in zoom-in spin-in-12"><Send size={20} aria-hidden="true" /></button>
             ) : (
-                <button onClick={startRecording} className="p-3 bg-rose-100 text-rose-600 rounded-full hover:bg-rose-200 transition-all"><Mic size={20} /></button>
+                <button type="button" onClick={startRecording} aria-label="Record voice note" className="p-3 bg-rose-100 text-rose-600 rounded-full hover:bg-rose-200 transition-all"><Mic size={20} aria-hidden="true" /></button>
             )}
           </div>
         )}

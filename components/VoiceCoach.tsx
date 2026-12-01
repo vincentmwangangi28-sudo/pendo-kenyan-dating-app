@@ -84,7 +84,14 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
 
     const toggleListening = () => {
         if (!recognitionRef.current) {
-            alert("Speech recognition is not supported in this browser or iframe. Feel free to use the keyboard input!");
+            setMessages(prev => [
+              ...prev,
+              {
+                id: `coach_notice_${Date.now()}`,
+                role: 'coach',
+                text: 'Voice transcription is unavailable in this embedded view — feel free to type your practice reply below!'
+              }
+            ]);
             return;
         }
 
@@ -226,11 +233,13 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
                     <span className="text-sm font-semibold tracking-wider text-slate-300">PENDO COACH</span>
                 </div>
                 <button 
+                    type="button"
                     onClick={onClose}
+                    aria-label="Close Voice Coach"
                     className="p-2 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors"
                     id="close-coach-btn"
                 >
-                    <X size={20} />
+                    <X size={20} aria-hidden="true" />
                 </button>
             </div>
 
@@ -301,6 +310,7 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
                 <div className="flex items-center justify-center gap-6">
                     {/* Toggle Voice Playback Mute */}
                     <button 
+                        type="button"
                         onClick={() => {
                             const newMuted = !isMuted;
                             setIsMuted(newMuted);
@@ -312,12 +322,14 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
                                 : 'bg-slate-800 text-slate-300 border-white/5 hover:bg-slate-700 hover:text-white'
                         }`}
                         title={isMuted ? "Unmute Voice" : "Mute Voice"}
+                        aria-label={isMuted ? "Unmute Voice" : "Mute Voice"}
                     >
-                        <Volume2 size={20} className={isMuted ? 'text-red-400 opacity-60' : ''} />
+                        <Volume2 size={20} aria-hidden="true" className={isMuted ? 'text-red-400 opacity-60' : ''} />
                     </button>
 
                     {/* Speech Recognition Trigger */}
                     <button 
+                        type="button"
                         onClick={toggleListening}
                         className={`p-6 rounded-full transition-all duration-300 transform active:scale-95 ${
                             status === 'listening' 
@@ -325,22 +337,25 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
                                 : 'bg-gradient-to-tr from-indigo-500 to-rose-500 text-white shadow-lg hover:brightness-110'
                         }`}
                         id="mic-trigger-btn"
-                        title={status === 'listening' ? "Stop recording" : "Tanscribe voice input"}
+                        title={status === 'listening' ? "Stop recording" : "Speak to coach"}
+                        aria-label={status === 'listening' ? "Stop recording" : "Speak to coach"}
                     >
                         {status === 'listening' ? (
-                            <MicOff size={28} className="animate-pulse" />
+                            <MicOff size={28} aria-hidden="true" className="animate-pulse" />
                         ) : (
-                            <Mic size={28} />
+                            <Mic size={28} aria-hidden="true" />
                         )}
                     </button>
 
                     {/* Exit voice coach */}
                     <button 
+                        type="button"
                         onClick={onClose}
                         className="p-4 rounded-full bg-slate-800 text-slate-300 border border-white/5 hover:bg-red-950/40 hover:text-red-400 hover:border-red-500/20 transition-all"
                         title="End Practice"
+                        aria-label="End Practice"
                     >
-                        <PhoneOff size={20} />
+                        <PhoneOff size={20} aria-hidden="true" />
                     </button>
                 </div>
 
@@ -348,6 +363,7 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
                 <form onSubmit={handleSendText} className="flex gap-2 bg-slate-950 border border-white/5 rounded-2xl p-1.5">
                     <input 
                         type="text"
+                        aria-label="Type a date response"
                         value={typedInput}
                         onChange={(e) => setTypedInput(e.target.value)}
                         placeholder="Type a date response or text instead..."
@@ -357,10 +373,11 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
                     <button 
                         type="submit"
                         disabled={!typedInput.trim()}
+                        aria-label="Send message"
                         className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl disabled:opacity-40 disabled:hover:bg-indigo-600 transition-colors"
                         id="send-text-btn"
                     >
-                        <Send size={16} />
+                        <Send size={16} aria-hidden="true" />
                     </button>
                 </form>
 

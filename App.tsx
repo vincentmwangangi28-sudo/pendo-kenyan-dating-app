@@ -27,10 +27,9 @@ const AlikaRafikiModal = lazy(() => import('./components/AlikaRafikiModal').then
 const VibeCirclesHub = lazy(() => import('./components/VibeCirclesHub').then(m => ({ default: m.VibeCirclesHub })));
 const NotificationCenterModal = lazy(() => import('./components/NotificationCenterModal').then(m => ({ default: m.NotificationCenterModal })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
-import { findRealtimeEvents } from './services/geminiService';
-import { auth, db, handleFirestoreError, OperationType, signInWithGoogle, signOut, getOrCreateGuestUser, AppAuthUser, checkFirestoreConnectivity } from './services/firebase';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { doc, getDoc, setDoc, collection, onSnapshot, serverTimestamp } from 'firebase/firestore';
+import type { User } from 'firebase/auth';
+import { getOrCreateGuestUser, AppAuthUser } from './services/guestSession';
+import { loadFirebase, hasSyncFirebaseHint, hasIndexedDbFirebaseSession } from './services/firebaseLoader';
 import { safeStorage } from './services/storage';
 import { googleAuthLogger } from './services/googleAuthLogger';
 
@@ -1151,7 +1150,7 @@ const App: React.FC = () => {
   const [typingStatus, setTypingStatus] = useState<Record<string, string[]>>({});
   
   const [authUser, setAuthUser] = useState<User | AppAuthUser | null>(null);
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(() => hasSyncFirebaseHint());
   const [isSigningInGoogle, setIsSigningInGoogle] = useState(false);
 
   const [isOffline, setIsOffline] = useState(false);
@@ -1168,7 +1167,7 @@ const App: React.FC = () => {
     requestPushPermission,
     triggerNotification,
     markAsRead,
-  } = useRealtimeNotifications(activeUserId);
+  } = useRealtimeNotifications(activeUserId, view !== AppView.LANDING);
 
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [discoveryVibeOverride, setDiscoveryVibeOverride] = useState<string | null>(null);
@@ -1336,224 +1335,253 @@ const App: React.FC = () => {
     setUserProfile(updated);
     safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
 
-    if (authUser && !isOffline && auth.currentUser) {
+    if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
-        await setDoc(doc(db, 'users', authUser.uid), {
-          boostExpiresAt: newExpiresAt,
-          trustScore: newTrustScore,
-        }, { merge: true });
+        const { firebase, firestoreMod } = await loadFirebase();
+        if (firebase.auth.currentUser) {
+          await firestoreMod.setDoc(
+            firestoreMod.doc(firebase.db, 'users', authUser.uid),
+            {
+              boostExpiresAt: newExpiresAt,
+              trustScore: newTrustScore,
+            },
+            { merge: true }
+          );
+        }
       } catch (e) {
         console.warn('Referral reward Firestore sync fallback:', e);
       }
     }
   };
 
-  // Automatic background SEO & IndexNow sync (deferred so it never competes with initial LCP/FCP)
+  // Deferred Firebase Connectivity Test (runs only after real user authentication)
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetch('/api/indexnow/submit', { method: 'POST' }).catch(() => {});
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Connection Test (deferred after initial render to reduce main-thread TBT)
-  useEffect(() => {
+    if (!authUser || authUser.isAnonymous) return;
     let mounted = true;
-    const timer = setTimeout(() => {
-      checkFirestoreConnectivity().then((online) => {
+    const timer = setTimeout(async () => {
+      try {
+        const { firebase } = await loadFirebase();
+        const online = await firebase.checkFirestoreConnectivity();
         if (mounted && !online) {
           setIsOffline(true);
         }
-      });
-    }, 3500);
+      } catch {}
+    }, 2500);
     return () => {
       mounted = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [authUser]);
 
-  // Auth Listener
+  // Lazy Auth Listener (avoids booting 450KB Firebase SDK on anonymous landing page)
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        setAuthUser(user);
-        const onAdminPath = (window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') === '/admin';
-        // fetch user profile
+    let mounted = true;
+    let unsubscribeAuth: (() => void) | null = null;
+
+    const loadSavedLocalProfile = () => {
+      const savedProfile = safeStorage.getItem('pendo_user_profile');
+      if (savedProfile) {
         try {
-          const profileDoc = await getDoc(doc(db, 'users', user.uid));
-          if (profileDoc.exists()) {
-             const loadedProfile = profileDoc.data() as UserProfile;
-             const computedTrust = calculateTrustScore(loadedProfile).total;
-             setUserProfile({ ...loadedProfile, trustScore: loadedProfile.trustScore || computedTrust });
-             setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DISCOVERY);
-          } else {
-             setUserProfile(prev => ({ ...prev, uid: user.uid, name: user.displayName || prev.name, photoUrl: user.photoURL || prev.photoUrl }));
-             setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.PROFILE_SETUP);
-          }
-        } catch (e: any) {
-          const errCode = String(e?.code || '').toLowerCase();
-          const errMsg = (e?.message || String(e)).toLowerCase();
-          if (
-            errCode === 'unavailable' ||
-            errMsg.includes('offline') ||
-            errMsg.includes('could not reach') ||
-            errMsg.includes('unreachable') ||
-            errMsg.includes('failed to get document') ||
-            errMsg.includes('network') ||
-            errMsg.includes('blocked')
-          ) {
-            setIsOffline(true);
-            setUserProfile(prev => ({
-              ...prev,
-              uid: user.uid,
-              name: user.displayName || prev.name || 'Pendo User',
-              photoUrl: user.photoURL || prev.photoUrl,
-            }));
-            setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DISCOVERY);
-          } else {
-            handleFirestoreError(e, OperationType.GET, 'users');
-          }
-        }
-      } else {
-        // Check if there is an existing local guest profile
-        const savedProfile = safeStorage.getItem('pendo_user_profile');
-        if (savedProfile) {
-          try {
-            const parsed = JSON.parse(savedProfile);
-            setUserProfile(parsed);
-          } catch {}
-        }
+          const parsed = JSON.parse(savedProfile);
+          if (mounted) setUserProfile(parsed);
+        } catch {}
       }
-      setIsAuthLoading(false);
-    });
-    return () => unsubscribe();
+    };
+
+    const bootstrapAuth = async () => {
+      const shouldLoadFirebase = await hasIndexedDbFirebaseSession();
+      if (!shouldLoadFirebase) {
+        loadSavedLocalProfile();
+        if (mounted) setIsAuthLoading(false);
+        return;
+      }
+
+      try {
+        const { firebase, authMod, firestoreMod } = await loadFirebase();
+        if (!mounted) return;
+        unsubscribeAuth = authMod.onAuthStateChanged(firebase.auth, async (user) => {
+          if (!mounted) return;
+          if (user) {
+            safeStorage.setItem('pendo_has_firebase_session', '1');
+            setAuthUser(user);
+            const onAdminPath = (window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') === '/admin';
+            try {
+              const profileDoc = await firestoreMod.getDoc(firestoreMod.doc(firebase.db, 'users', user.uid));
+              if (!mounted) return;
+              if (profileDoc.exists()) {
+                const loadedProfile = profileDoc.data() as UserProfile;
+                const computedTrust = calculateTrustScore(loadedProfile).total;
+                setUserProfile({ ...loadedProfile, trustScore: loadedProfile.trustScore || computedTrust });
+                setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DISCOVERY);
+              } else {
+                setUserProfile(prev => ({ ...prev, uid: user.uid, name: user.displayName || prev.name, photoUrl: user.photoURL || prev.photoUrl }));
+                setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.PROFILE_SETUP);
+              }
+            } catch (e: any) {
+              const errCode = String(e?.code || '').toLowerCase();
+              const errMsg = (e?.message || String(e)).toLowerCase();
+              if (
+                errCode === 'unavailable' ||
+                errMsg.includes('offline') ||
+                errMsg.includes('could not reach') ||
+                errMsg.includes('unreachable') ||
+                errMsg.includes('failed to get document') ||
+                errMsg.includes('network') ||
+                errMsg.includes('blocked')
+              ) {
+                setIsOffline(true);
+                setUserProfile(prev => ({
+                  ...prev,
+                  uid: user.uid,
+                  name: user.displayName || prev.name || 'Pendo User',
+                  photoUrl: user.photoURL || prev.photoUrl,
+                }));
+                setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DISCOVERY);
+              } else {
+                firebase.handleFirestoreError(e, firebase.OperationType.GET, 'users');
+              }
+            }
+          } else {
+            safeStorage.removeItem('pendo_has_firebase_session');
+            loadSavedLocalProfile();
+          }
+          if (mounted) setIsAuthLoading(false);
+        });
+      } catch {
+        loadSavedLocalProfile();
+        if (mounted) setIsAuthLoading(false);
+      }
+    };
+
+    bootstrapAuth();
+    return () => {
+      mounted = false;
+      if (unsubscribeAuth) unsubscribeAuth();
+    };
   }, []);
 
-  // Live Firestore Users Directory Sync (merges real community profiles with curated Kenyan hubs)
+  // Live Firestore Users Directory Sync (deferred until signed into an active non-guest session)
   useEffect(() => {
-    if (!authUser || isOffline || !auth.currentUser) return;
+    if (!authUser || authUser.isAnonymous || isOffline) return;
+    let mounted = true;
+    let unsubscribeSnapshot: (() => void) | null = null;
 
-    const unsubscribe = onSnapshot(
-      collection(db, 'users'),
-      (snapshot) => {
-        const remoteProfiles: MatchProfile[] = [];
-        snapshot.forEach((docSnap) => {
-          const data = docSnap.data() as UserProfile;
-          if (docSnap.id !== authUser.uid && data.name) {
-            remoteProfiles.push({
-              id: docSnap.id,
-              name: data.name,
-              age: data.age || 24,
-              location: data.location || 'Nairobi',
-              neighborhood: data.neighborhood,
-              vibeCircle: data.vibeCircle,
-              bio: data.bio || 'Looking for meaningful connections in Kenya.',
-              interests: data.interests || ['Music', 'Travel'],
-              languages: data.languages || ['English', 'Swahili'],
-              gender: data.gender || 'Other',
-              lookingFor: data.lookingFor || 'Everyone',
-              photoUrl: data.photoUrl || 'https://picsum.photos/seed/pendo/400/500',
-              voiceUrl: data.voiceUrl,
-              isVerified: data.isVerified || false,
-              trustScore: data.trustScore || calculateTrustScore(data).total,
-              subscriptionTier: data.subscriptionTier || 'FREE',
-              distance: 5,
-              coordinates: data.coordinates
+    loadFirebase()
+      .then(({ firebase, firestoreMod }) => {
+        if (!mounted || !firebase.auth.currentUser) return;
+        unsubscribeSnapshot = firestoreMod.onSnapshot(
+          firestoreMod.collection(firebase.db, 'users'),
+          (snapshot) => {
+            const remoteProfiles: MatchProfile[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data() as UserProfile;
+              if (docSnap.id !== authUser.uid && data.name) {
+                remoteProfiles.push({
+                  id: docSnap.id,
+                  name: data.name,
+                  age: data.age || 24,
+                  location: data.location || 'Nairobi',
+                  neighborhood: data.neighborhood,
+                  vibeCircle: data.vibeCircle,
+                  bio: data.bio || 'Looking for meaningful connections in Kenya.',
+                  interests: data.interests || ['Music', 'Travel'],
+                  languages: data.languages || ['English', 'Swahili'],
+                  gender: data.gender || 'Other',
+                  lookingFor: data.lookingFor || 'Everyone',
+                  photoUrl: data.photoUrl || 'https://picsum.photos/seed/pendo/400/500',
+                  voiceUrl: data.voiceUrl,
+                  isVerified: data.isVerified || false,
+                  trustScore: data.trustScore || calculateTrustScore(data).total,
+                  subscriptionTier: data.subscriptionTier || 'FREE',
+                  distance: 5,
+                  coordinates: data.coordinates
+                });
+              }
             });
+
+            if (remoteProfiles.length > 0 && mounted) {
+              setMatches(() => {
+                const existingIds = new Set(remoteProfiles.map(p => p.id));
+                const filteredMocks = MOCK_MATCHES.filter(m => !existingIds.has(m.id));
+                return [...remoteProfiles, ...filteredMocks];
+              });
+            }
+          },
+          (err) => {
+            console.warn('Users directory snapshot fallback:', err.message);
           }
-        });
+        );
+      })
+      .catch(() => {});
 
-        if (remoteProfiles.length > 0) {
-          setMatches(() => {
-            const existingIds = new Set(remoteProfiles.map(p => p.id));
-            const filteredMocks = MOCK_MATCHES.filter(m => !existingIds.has(m.id));
-            return [...remoteProfiles, ...filteredMocks];
-          });
-        }
-      },
-      (err) => {
-        console.warn('Users directory snapshot fallback:', err.message);
-      }
-    );
-
-    return () => unsubscribe();
+    return () => {
+      mounted = false;
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+    };
   }, [authUser, isOffline]);
-  
+
   // Ref to prevent double fetching
   const hasFetchedEvents = useRef(false);
 
-  // Auto-fetch real events for the public group with caching and retry logic
+  // Auto-fetch real events for the public group ONLY after leaving Landing (keeps landing free of Gemini errors & network overhead)
   useEffect(() => {
-    if (hasFetchedEvents.current) return;
-
-    const fetchEvents = async (retryCount = 0) => {
-        // Use user location if available, else default to Nairobi Central
-        const lat = userProfile.coordinates?.latitude || -1.2921;
-        const lng = userProfile.coordinates?.longitude || 36.8219;
-        
-        hasFetchedEvents.current = true;
-        console.log(`Fetching events for Public Group... (Attempt ${retryCount + 1})`);
-        
-        const CACHE_KEY = `cachedEvents_${lat}_${lng}`;
-        const CACHE_EXPIRY = 60 * 60 * 1000; // 1 hour
-        const cachedData = safeStorage.getItem(CACHE_KEY);
-
-        if (cachedData) {
-            try {
-                const { events, timestamp } = JSON.parse(cachedData);
-                if (Date.now() - timestamp < CACHE_EXPIRY) {
-                    console.log("Using cached events");
-                    handleFetchedEvents(events);
-                    return;
-                }
-            } catch (e) {
-                console.error("Failed to parse cached events", e);
-            }
-        }
-
-        try {
-            const events = await findRealtimeEvents(lat, lng);
-            if (events && events.length > 0) {
-                safeStorage.setItem(CACHE_KEY, JSON.stringify({ events, timestamp: Date.now() }));
-                handleFetchedEvents(events);
-            } else if (retryCount < 2) {
-                console.log("No events found, retrying...");
-                hasFetchedEvents.current = false;
-                setTimeout(() => fetchEvents(retryCount + 1), 2000);
-            }
-        } catch (error) {
-            console.error("Error fetching events:", error);
-            if (retryCount < 2) {
-                 hasFetchedEvents.current = false;
-                 setTimeout(() => fetchEvents(retryCount + 1), 2000);
-            }
-        }
-    };
+    if (view === AppView.LANDING || hasFetchedEvents.current) return;
 
     const handleFetchedEvents = (events: any[]) => {
-         const newMessages: ChatMessage[] = events.map((event, idx) => ({
-             id: `event_bot_${Date.now()}_${idx}`,
-             senderId: 'bot',
-             senderName: 'Nairobi Bot 🤖',
-             text: `📅 **${event.name}**\n\n📍 ${event.location}\n⏰ ${event.date || 'Check link for time'}\n\nℹ️ ${event.description}\n\n🔗 ${event.mapsUri || 'No link available'}`,
-             timestamp: new Date()
-         }));
+      const newMessages: ChatMessage[] = events.map((event, idx) => ({
+        id: `event_bot_${Date.now()}_${idx}`,
+        senderId: 'bot',
+        senderName: 'Nairobi Bot 🤖',
+        text: `📅 **${event.name}**\n\n📍 ${event.location}\n⏰ ${event.date || 'Check link for time'}\n\nℹ️ ${event.description}\n\n🔗 ${event.mapsUri || 'No link available'}`,
+        timestamp: new Date()
+      }));
 
-         setChats(prev => prev.map(chat => {
-             if (chat.matchId === PUBLIC_EVENTS_GROUP_ID) {
-                 return {
-                     ...chat,
-                     messages: [...chat.messages, ...newMessages],
-                     lastMessage: `Latest: ${events[0].name}`,
-                     unreadCount: newMessages.length
-                 };
-             }
-             return chat;
-         }));
+      setChats(prev => prev.map(chat => {
+        if (chat.matchId === PUBLIC_EVENTS_GROUP_ID) {
+          return {
+            ...chat,
+            messages: [...chat.messages, ...newMessages],
+            lastMessage: `Latest: ${events[0].name}`,
+            unreadCount: newMessages.length
+          };
+        }
+        return chat;
+      }));
+    };
+
+    const fetchEvents = async () => {
+      const lat = userProfile.coordinates?.latitude || -1.2921;
+      const lng = userProfile.coordinates?.longitude || 36.8219;
+
+      hasFetchedEvents.current = true;
+      const CACHE_KEY = `cachedEvents_${lat}_${lng}`;
+      const CACHE_EXPIRY = 60 * 60 * 1000;
+      const cachedData = safeStorage.getItem(CACHE_KEY);
+
+      if (cachedData) {
+        try {
+          const { events, timestamp } = JSON.parse(cachedData);
+          if (Date.now() - timestamp < CACHE_EXPIRY && Array.isArray(events) && events.length > 0) {
+            handleFetchedEvents(events);
+            return;
+          }
+        } catch {}
+      }
+
+      try {
+        const { findRealtimeEvents } = await import('./services/geminiService');
+        const events = await findRealtimeEvents(lat, lng);
+        if (events && events.length > 0) {
+          safeStorage.setItem(CACHE_KEY, JSON.stringify({ events, timestamp: Date.now() }));
+          handleFetchedEvents(events);
+        }
+      } catch {
+        // Silent degradation when Gemini events API is unavailable in preview/offline sessions
+      }
     };
 
     fetchEvents();
-  }, [userProfile.coordinates]);
+  }, [view, userProfile.coordinates]);
 
   // Recalculate distances if user coordinates are set
   useEffect(() => {
@@ -1583,8 +1611,12 @@ const App: React.FC = () => {
     const resolvedVibe = preferredVibe && preferredVibe !== 'All Vibes' ? preferredVibe : undefined;
     try {
       if (mode === 'google') {
-        const user = await signInWithGoogle();
+        const { firebase } = await loadFirebase();
+        const user = await firebase.signInWithGoogle();
         if (user) {
+          if (!user.isAnonymous) {
+            safeStorage.setItem('pendo_has_firebase_session', '1');
+          }
           setAuthUser(user);
           setUserProfile(prev => ({
             ...prev,
@@ -1633,9 +1665,16 @@ const App: React.FC = () => {
     const updated: UserProfile = { ...userProfile, dataSaverEnabled: nextValue };
     setUserProfile(updated);
     safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
-    if (authUser && !isOffline && auth.currentUser) {
+    if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
-        await setDoc(doc(db, 'users', authUser.uid), { dataSaverEnabled: nextValue }, { merge: true });
+        const { firebase, firestoreMod } = await loadFirebase();
+        if (firebase.auth.currentUser) {
+          await firestoreMod.setDoc(
+            firestoreMod.doc(firebase.db, 'users', authUser.uid),
+            { dataSaverEnabled: nextValue },
+            { merge: true }
+          );
+        }
       } catch {}
     }
   };
@@ -1649,17 +1688,20 @@ const App: React.FC = () => {
     };
     setUserProfile(updated);
     safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
-    if (authUser && !isOffline && auth.currentUser) {
+    if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
-        await setDoc(
-          doc(db, 'users', authUser.uid),
-          {
-            recommendedVibeCircle: result.recommendedCircle,
-            vibeCircle: result.vibeCircle,
-            vibeQuizCompleted: true,
-          },
-          { merge: true }
-        );
+        const { firebase, firestoreMod } = await loadFirebase();
+        if (firebase.auth.currentUser) {
+          await firestoreMod.setDoc(
+            firestoreMod.doc(firebase.db, 'users', authUser.uid),
+            {
+              recommendedVibeCircle: result.recommendedCircle,
+              vibeCircle: result.vibeCircle,
+              vibeQuizCompleted: true,
+            },
+            { merge: true }
+          );
+        }
       } catch {}
     }
     triggerNotification({
@@ -1698,15 +1740,18 @@ const App: React.FC = () => {
     };
 
     try {
-      if (authUser && !isOffline && auth.currentUser) {
-        const docRef = doc(db, 'users', activeUid);
-        const docSnap = await getDoc(docRef).catch(() => null);
-        if (!docSnap || !docSnap.exists()) {
-           Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
-        } else {
-           Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
+      if (authUser && !authUser.isAnonymous && !isOffline) {
+        const { firebase, firestoreMod } = await loadFirebase();
+        if (firebase.auth.currentUser) {
+          const docRef = firestoreMod.doc(firebase.db, 'users', activeUid);
+          const docSnap = await firestoreMod.getDoc(docRef).catch(() => null);
+          if (!docSnap || !docSnap.exists()) {
+            Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
+          } else {
+            Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
+          }
+          await firestoreMod.setDoc(docRef, profileToSave, { merge: true });
         }
-        await setDoc(docRef, profileToSave, { merge: true });
       }
     } catch (error) {
       console.warn("Firestore save fallback to local storage:", error);
@@ -1731,15 +1776,18 @@ const App: React.FC = () => {
     const swipeId = `${activeUid}_${match.id}`;
 
     // Persist directional swipe to Firestore
-    if (auth.currentUser && !isOffline) {
+    if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
-        await setDoc(doc(db, 'swipes', swipeId), {
-          userId: auth.currentUser.uid,
-          targetId: match.id,
-          targetName: match.name,
-          action: 'LIKE',
-          createdAt: Date.now()
-        });
+        const { firebase, firestoreMod } = await loadFirebase();
+        if (firebase.auth.currentUser) {
+          await firestoreMod.setDoc(firestoreMod.doc(firebase.db, 'swipes', swipeId), {
+            userId: firebase.auth.currentUser.uid,
+            targetId: match.id,
+            targetName: match.name,
+            action: 'LIKE',
+            createdAt: Date.now()
+          });
+        }
       } catch (e) {
         console.warn('Swipe persist local fallback:', e);
       }
@@ -1777,14 +1825,17 @@ const App: React.FC = () => {
   const handlePass = async (matchId: string) => {
     const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
     const swipeId = `${activeUid}_${matchId}`;
-    if (auth.currentUser && !isOffline) {
+    if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
-        await setDoc(doc(db, 'swipes', swipeId), {
-          userId: auth.currentUser.uid,
-          targetId: matchId,
-          action: 'PASS',
-          createdAt: Date.now()
-        });
+        const { firebase, firestoreMod } = await loadFirebase();
+        if (firebase.auth.currentUser) {
+          await firestoreMod.setDoc(firestoreMod.doc(firebase.db, 'swipes', swipeId), {
+            userId: firebase.auth.currentUser.uid,
+            targetId: matchId,
+            action: 'PASS',
+            createdAt: Date.now()
+          });
+        }
       } catch {}
     }
   };
@@ -1897,27 +1948,29 @@ const App: React.FC = () => {
     }));
 
     // Resilient background Firestore sync when authenticated & online
-    if (auth.currentUser && !isOffline) {
+    if (authUser && !authUser.isAnonymous && !isOffline) {
       (async () => {
         try {
-          const sessionDocRef = doc(db, 'chatSessions', chatId);
-          await setDoc(sessionDocRef, {
-            participants: [auth.currentUser!.uid, chatId],
+          const { firebase, firestoreMod } = await loadFirebase();
+          if (!firebase.auth.currentUser) return;
+          const sessionDocRef = firestoreMod.doc(firebase.db, 'chatSessions', chatId);
+          await firestoreMod.setDoc(sessionDocRef, {
+            participants: [firebase.auth.currentUser.uid, chatId],
             matchName: currentChat?.matchName || 'Chat',
             isGroup: Boolean(currentChat?.isGroup),
             lastMessage: text ? text.slice(0, 500) : (imageUrl ? 'Sent a photo' : 'Sent a voice note'),
-            updaterId: auth.currentUser!.uid,
-            updatedAt: serverTimestamp()
+            updaterId: firebase.auth.currentUser.uid,
+            updatedAt: firestoreMod.serverTimestamp()
           }, { merge: true });
 
-          const messageDocRef = doc(db, 'chatSessions', chatId, 'messages', newMessage.id);
-          await setDoc(messageDocRef, {
-            senderId: auth.currentUser!.uid,
+          const messageDocRef = firestoreMod.doc(firebase.db, 'chatSessions', chatId, 'messages', newMessage.id);
+          await firestoreMod.setDoc(messageDocRef, {
+            senderId: firebase.auth.currentUser.uid,
             text: text ? text.slice(0, 1000) : '',
             ...(imageUrl ? { imageUrl } : {}),
             ...(audioUrl ? { audioUrl } : {}),
             status: 'sent',
-            timestamp: serverTimestamp()
+            timestamp: firestoreMod.serverTimestamp()
           });
         } catch (e) {
           console.warn('Firestore message sync fallback to local state:', e);
@@ -2098,20 +2151,12 @@ const App: React.FC = () => {
     switch (view) {
       case AppView.LANDING:
         return (
-          <main id="main-content" className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-rose-600 via-rose-700 to-slate-950 text-white p-5 relative overflow-y-auto">
-            {/* Ambient Background (paused in Mobile Data Saver mode) */}
-            {!userProfile.dataSaverEnabled && (
-              <>
-                <div className="absolute top-0 left-0 w-72 h-72 bg-rose-400 rounded-full mix-blend-multiply filter blur-3xl opacity-25 pointer-events-none"></div>
-                <div className="absolute bottom-0 right-0 w-72 h-72 bg-amber-500 rounded-full mix-blend-multiply filter blur-3xl opacity-20 pointer-events-none"></div>
-              </>
-            )}
-
+          <main id="main-content" className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-rose-700 via-rose-800 to-slate-950 text-white p-5 relative overflow-y-auto">
             {/* Hero Section */}
             <div className="relative z-10 text-center pt-4 pb-6 w-full max-w-sm mx-auto">
               <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/80 backdrop-blur-md border border-white/30 text-[11px] font-extrabold text-amber-300 shadow-sm">
-                  <ShieldCheck size={14} className="text-emerald-400" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 border border-white/30 text-[11px] font-extrabold text-amber-300 shadow-sm">
+                  <ShieldCheck size={14} className="text-emerald-400" aria-hidden="true" />
                   <span>Kenya's #1 Verified Dating Community</span>
                 </div>
                 <button
@@ -2121,11 +2166,11 @@ const App: React.FC = () => {
                   className={`min-h-[34px] px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
                     userProfile.dataSaverEnabled
                       ? 'bg-emerald-500 text-slate-950 border-emerald-300'
-                      : 'bg-slate-900/75 text-white border-white/25 hover:bg-slate-900'
+                      : 'bg-slate-900/90 text-white border-white/25 hover:bg-slate-900'
                   }`}
                   title="Toggle Kenyan Mobile Data Saver Mode"
                 >
-                  <Gauge size={13} />
+                  <Gauge size={13} aria-hidden="true" />
                   <span>{userProfile.dataSaverEnabled ? 'Data Saver ON' : 'Save Data'}</span>
                 </button>
                 {isVincentAdminUser(authUser) && (
@@ -2137,14 +2182,14 @@ const App: React.FC = () => {
                     }}
                     className="min-h-[34px] px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-emerald-300 border border-emerald-400/50 hover:bg-slate-900 flex items-center gap-1 cursor-pointer"
                   >
-                    <Lock size={12} />
+                    <Lock size={12} aria-hidden="true" />
                     <span>Admin Center</span>
                   </button>
                 )}
               </div>
 
-              <div className="w-16 h-16 bg-white/15 backdrop-blur-lg rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-2xl rotate-3 border border-white/25">
-                <Flame size={36} className="text-white drop-shadow-lg" />
+              <div className="w-16 h-16 bg-slate-900/60 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-xl rotate-3 border border-white/25">
+                <Flame size={36} className="text-white" aria-hidden="true" />
               </div>
 
               <h1 className="text-3xl font-black mb-2 tracking-tight text-white">
@@ -2168,11 +2213,11 @@ const App: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleStartApp('guest', selectedLandingCity, activeVibeFilter)}
-                    className="min-h-[44px] px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-bold text-white transition-colors cursor-pointer"
+                    className="min-h-[44px] px-4 rounded-xl bg-slate-900/90 hover:bg-slate-900 border border-white/30 text-xs font-bold text-white transition-colors cursor-pointer"
                   >
                     Preview as Guest
                   </button>
-                  <span className="text-[11px] text-white/90 font-semibold">
+                  <span className="text-[11px] text-white font-semibold">
                     Free · Verified singles 18+
                   </span>
                 </div>
@@ -2183,11 +2228,11 @@ const App: React.FC = () => {
 
 
               {/* Interactive Kenyan City Dating Directory (SEO & Local Discovery) */}
-              <section aria-label="Kenyan City Dating Directory" className="bg-slate-900/90 backdrop-blur-md rounded-2xl p-4 border border-white/20 text-left">
+              <section aria-label="Kenyan City Dating Directory" className="bg-slate-900/95 rounded-2xl p-4 border border-white/20 text-left">
                 <div className="flex items-center justify-between mb-2.5">
                   <div>
                     <h2 className="text-xs font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                      <MapPin size={13} /> Kenyan City Dating Hubs
+                      <MapPin size={13} aria-hidden="true" /> Kenyan City Dating Hubs
                     </h2>
                     <p className="text-[10px] text-slate-100 font-medium">Select your city or Vibe Circle to preview verified singles</p>
                   </div>
@@ -2199,16 +2244,17 @@ const App: React.FC = () => {
                     const cityRoute = SEO_ROUTES.find(r => r.city.toLowerCase() === city.toLowerCase() && !r.defaultVibe);
                     return (
                       <button
+                        type="button"
                         key={city}
                         onClick={() => {
                           setSelectedLandingCity(city);
                           setSelectedLandingVibe('All Vibes');
                           if (cityRoute) handleNavigateSeoRoute(cityRoute);
                         }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                           selectedLandingCity === city && !activeVibeFilter
-                            ? 'bg-rose-500 text-white shadow-md'
-                            : 'bg-white/15 text-white hover:bg-white/25'
+                            ? 'bg-rose-700 text-white border border-rose-300 shadow-md'
+                            : 'bg-slate-800 text-white border border-white/15 hover:bg-slate-700'
                         }`}
                       >
                         {city}
@@ -2224,6 +2270,7 @@ const App: React.FC = () => {
                     const isSelected = (activeVibeFilter || 'All Vibes') === vibe;
                     return (
                       <button
+                        type="button"
                         key={vibe}
                         onClick={() => {
                           setSelectedLandingVibe(vibe);
@@ -2235,10 +2282,10 @@ const App: React.FC = () => {
                             applySeoRouteMetadata(null, selectedLandingCity);
                           }
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold whitespace-nowrap transition-all border ${
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold whitespace-nowrap transition-all border cursor-pointer ${
                           isSelected
                             ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
-                            : 'bg-black/35 text-amber-100 border-white/15 hover:bg-white/20'
+                            : 'bg-slate-950 text-amber-100 border-white/20 hover:bg-slate-800'
                         }`}
                       >
                         {vibe}
@@ -2248,12 +2295,12 @@ const App: React.FC = () => {
                 </div>
 
                 {/* Selected City Card */}
-                <div className="bg-white/10 rounded-xl p-3 border border-white/15 space-y-2.5">
-                  <div className="flex items-center justify-between">
+                <div className="bg-slate-800/80 rounded-xl p-3 border border-white/15 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-black text-white">
                       {activeSeoRoute ? activeSeoRoute.label : activeVibeFilter ? `${activeVibeFilter} Circle` : `${selectedLandingCity} Dating Hub`}
                     </span>
-                    <span className="text-[10px] font-extrabold text-emerald-200 bg-emerald-500/30 px-2 py-0.5 rounded-md border border-emerald-400/40">
+                    <span className="text-[10px] font-extrabold text-emerald-100 bg-emerald-800/80 px-2 py-0.5 rounded-md border border-emerald-400/40 shrink-0">
                       {activeSeoRoute?.badge || activeCityData.activeCount}
                     </span>
                   </div>
@@ -2269,25 +2316,31 @@ const App: React.FC = () => {
                   {/* Active Singles Preview in this City or Vibe Circle */}
                   {cityPreviewSingles.length > 0 && (
                     <div className="pt-1">
-                      <p className="text-[10px] font-extrabold text-slate-200 uppercase mb-1.5">
+                      <p className="text-[10px] font-extrabold text-slate-100 uppercase mb-1.5">
                         {activeVibeFilter ? `Verified ${activeVibeFilter} Singles` : `Verified Singles in ${selectedLandingCity}`}
                       </p>
                       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                        {cityPreviewSingles.slice(0, 4).map(single => (
-                          <button
-                            key={single.id}
-                            onClick={() => handleStartApp('google', single.location || selectedLandingCity, single.vibeCircle || activeVibeFilter)}
-                            className="flex items-center gap-2 bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-xl border border-white/15 shrink-0 text-left transition-all"
-                          >
-                            <img src={single.photoUrl} alt={single.name} width="28" height="28" loading="lazy" decoding="async" className="w-7 h-7 rounded-full object-cover" />
-                            <div>
-                              <p className="text-[11px] font-bold text-white leading-none">{single.name}, {single.age}</p>
-                              <p className="text-[9px] text-emerald-300 font-medium">
-                                {single.vibeCircle ? `${single.vibeCircle} · ` : ''}{single.neighborhood || single.location} · {single.trustScore || 90}% Trust
-                              </p>
-                            </div>
-                          </button>
-                        ))}
+                        {cityPreviewSingles.slice(0, 4).map(single => {
+                          const thumbUrl = single.photoUrl.includes('picsum.photos')
+                            ? single.photoUrl.replace(/\/\d+\/\d+$/, '/64/64')
+                            : single.photoUrl;
+                          return (
+                            <button
+                              type="button"
+                              key={single.id}
+                              onClick={() => handleStartApp('google', single.location || selectedLandingCity, single.vibeCircle || activeVibeFilter)}
+                              className="flex items-center gap-2 bg-slate-900/90 hover:bg-slate-950 px-2.5 py-1.5 rounded-xl border border-white/20 shrink-0 text-left transition-all cursor-pointer"
+                            >
+                              <img src={thumbUrl} alt={`${single.name}, ${single.age}`} width="28" height="28" loading="lazy" decoding="async" className="w-7 h-7 rounded-full object-cover" />
+                              <span className="block">
+                                <span className="block text-[11px] font-bold text-white leading-none">{single.name}, {single.age}</span>
+                                <span className="block text-[9px] text-emerald-300 font-medium mt-0.5">
+                                  {single.vibeCircle ? `${single.vibeCircle} · ` : ''}{single.neighborhood || single.location} · {single.trustScore || 90}% Trust
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -2328,6 +2381,23 @@ const App: React.FC = () => {
                     ))}
                   </div>
                 </nav>
+
+                {/* Viral Kenyan WhatsApp Referral Strip */}
+                <div className="mt-3 pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[10px] text-slate-200 font-semibold">
+                    Know single friends in {selectedLandingCity}? Share Pendo free.
+                  </p>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `Meet verified Kenyan singles 100% free on Pendo (${activeSeoRoute ? `https://www.pendo.website${activeSeoRoute.path}` : 'https://www.pendo.website/'}) — zero paywalls, Ngao Trust verification & safe coffee date spots!`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition-colors"
+                  >
+                    <span>Share on WhatsApp</span>
+                  </a>
+                </div>
               </section>
 
               {/* AI Overview Quick Answer, Editorial Guide & Descriptive Internal Links */}
@@ -2417,9 +2487,9 @@ const App: React.FC = () => {
               <AdSenseBanner className="max-w-sm mx-auto mt-4" />
             </div>
             
-            <div className="relative z-10 text-center pb-2 text-[11px] text-white font-bold">
-              <span>Protected by Pendo Ngao Trust Shield & Firebase Security Rules</span>
-            </div>
+            <footer className="relative z-10 text-center pb-2 text-[11px] text-white font-bold">
+              <span>Protected by Pendo Ngao Trust Shield &amp; Firebase Security Rules</span>
+            </footer>
           </main>
         );
 
@@ -2472,11 +2542,13 @@ const App: React.FC = () => {
 
                  {/* Trust Score & Safety Shield Button */}
                  <button
+                    type="button"
                     onClick={() => setSafetyModal({ isOpen: true, tab: 'TRUST' })}
                     className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-full font-bold text-[11px] font-mono tabular-nums flex items-center gap-1 shadow-xs transition-all active:scale-95 cursor-pointer"
                     title="Pendo Ngao Trust Score & Date Safety Shield"
+                    aria-label={`Pendo Ngao Trust Score ${activeTrustScore}%`}
                  >
-                    <ShieldCheck size={13} className="text-emerald-600" />
+                    <ShieldCheck size={13} className="text-emerald-700" aria-hidden="true" />
                     <span>{activeTrustScore}%</span>
                  </button>
 
@@ -2486,12 +2558,13 @@ const App: React.FC = () => {
                     onClick={() => handleBoost(30 * 60 * 1000)}
                     className={`px-2.5 py-1.5 rounded-full font-black text-[11px] flex items-center gap-1 shadow-xs transition-all active:scale-95 cursor-pointer ${
                       userProfile.boostExpiresAt && userProfile.boostExpiresAt > Date.now()
-                        ? 'bg-gradient-to-r from-purple-600 to-rose-600 text-white'
+                        ? 'bg-gradient-to-r from-purple-700 to-rose-700 text-white'
                         : 'bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200'
                     }`}
                     title="Free 30-Minute Profile Boost"
+                    aria-label={userProfile.boostExpiresAt && userProfile.boostExpiresAt > Date.now() ? 'Profile Boosted' : 'Free 30-Minute Profile Boost'}
                  >
-                    <Zap size={12} className={userProfile.boostExpiresAt && userProfile.boostExpiresAt > Date.now() ? 'text-amber-300' : 'text-purple-600'} />
+                    <Zap size={12} aria-hidden="true" className={userProfile.boostExpiresAt && userProfile.boostExpiresAt > Date.now() ? 'text-amber-300' : 'text-purple-700'} />
                     <span>{userProfile.boostExpiresAt && userProfile.boostExpiresAt > Date.now() ? 'Boosted' : 'Free Boost'}</span>
                  </button>
 
@@ -2500,28 +2573,34 @@ const App: React.FC = () => {
 
                  {/* 1-on-1 Voice Call simulation button */}
                  <button
+                   type="button"
                    onClick={() => setVoiceCall({ isOpen: true, isIncoming: true, match: matches[0] || null })}
                    className="px-2 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-full font-black text-[11px] hidden sm:flex items-center gap-1 shadow-xs transition-all active:scale-95 cursor-pointer"
                    title="Simulate 1-on-1 Voice Call from Match"
+                   aria-label="Start 1-on-1 Voice Call"
                  >
-                   <Phone size={12} className="text-emerald-600" />
+                   <Phone size={12} className="text-emerald-700" aria-hidden="true" />
                    <span>Call</span>
                  </button>
 
                  <button 
+                    type="button"
                     onClick={() => setIsAuntieShoshOpen(true)}
                     className="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 rounded-full font-black text-[11px] flex items-center gap-1 shadow-xs transition-all active:scale-95 cursor-pointer"
                     title="Auntie Shosh's Baraza"
+                    aria-label="Open Auntie Shosh's Baraza"
                  >
-                    <span>👵</span>
+                    <span aria-hidden="true">👵</span>
                     <span className="hidden sm:inline">Baraza</span>
                  </button>
                  <button 
+                    type="button"
                     onClick={() => setView(AppView.VOICE_COACH)}
-                    className="p-2 bg-rose-100 text-rose-600 rounded-full shadow-xs cursor-pointer"
+                    className="p-2 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded-full shadow-xs cursor-pointer"
                     title="AI Dating Coach"
+                    aria-label="Open AI Dating Coach"
                  >
-                    <Mic size={16} />
+                    <Mic size={16} aria-hidden="true" />
                  </button>
                  {isVincentAdminUser(authUser) && (
                    <button
@@ -2532,17 +2611,20 @@ const App: React.FC = () => {
                      }}
                      className="min-h-[36px] px-2.5 py-1 bg-slate-950 hover:bg-slate-800 text-emerald-300 border border-slate-700 rounded-full text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
                      title="Vincent Admin Copy & Store Center"
+                     aria-label="Open Admin Center"
                    >
-                     <Lock size={12} />
+                     <Lock size={12} aria-hidden="true" />
                      <span className="hidden sm:inline">Admin</span>
                    </button>
                  )}
                  <button
+                   type="button"
                    onClick={() => setSafetyModal({ isOpen: true, tab: 'TRUST' })}
                    className={`w-8 h-8 rounded-full bg-slate-200 overflow-hidden border border-slate-300 relative cursor-pointer ${userProfile.boostExpiresAt && userProfile.boostExpiresAt > Date.now() ? 'ring-2 ring-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]' : ''}`}
                    title="View Profile & Verification"
+                   aria-label="View Profile & Verification"
                  >
-                   <img src={userProfile.photoUrl} alt="Me" className="w-full h-full object-cover"/>
+                   <img src={userProfile.photoUrl} alt="Your profile photo" className="w-full h-full object-cover"/>
                  </button>
               </div>
             </div>
@@ -2696,8 +2778,12 @@ const App: React.FC = () => {
                 <div className="space-y-2">
                   <GoogleAuthButton
                     onClick={async () => {
-                      const signed = await signInWithGoogle();
+                      const { firebase } = await loadFirebase();
+                      const signed = await firebase.signInWithGoogle();
                       if (signed) {
+                        if (!signed.isAnonymous) {
+                          safeStorage.setItem('pendo_has_firebase_session', '1');
+                        }
                         setAuthUser(signed);
                         if (isVincentAdminUser(signed)) {
                           setView(AppView.ADMIN);
@@ -2731,7 +2817,11 @@ const App: React.FC = () => {
               setView(authUser ? AppView.DISCOVERY : AppView.LANDING);
             }}
             onSignOut={async () => {
-              await signOut();
+              try {
+                const { firebase } = await loadFirebase();
+                await firebase.signOut();
+              } catch {}
+              safeStorage.removeItem('pendo_has_firebase_session');
               setAuthUser(null);
               try { window.history.pushState({}, '', '/'); } catch {}
               setView(AppView.LANDING);
@@ -2838,54 +2928,60 @@ const App: React.FC = () => {
         >
           <div className="max-w-md mx-auto flex justify-around items-center">
             <button 
+              type="button"
               onClick={() => setView(AppView.DISCOVERY)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DISCOVERY ? 'text-rose-600' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DISCOVERY ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <Heart size={20} fill={view === AppView.DISCOVERY ? "currentColor" : "none"} />
+              <Heart size={20} fill={view === AppView.DISCOVERY ? "currentColor" : "none"} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Discover</span>
             </button>
 
             <button 
+              type="button"
               onClick={() => setView(AppView.VIBES)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.VIBES ? 'text-rose-600' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.VIBES ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <Users size={20} />
+              <Users size={20} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Vibes</span>
             </button>
 
             <button 
+              type="button"
               onClick={() => setView(AppView.HANGOUTS)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.HANGOUTS ? 'text-rose-600' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.HANGOUTS ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <MapPin size={20} fill={view === AppView.HANGOUTS ? "currentColor" : "none"} />
+              <MapPin size={20} fill={view === AppView.HANGOUTS ? "currentColor" : "none"} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Hangouts</span>
             </button>
 
             <button 
+              type="button"
               onClick={() => setView(AppView.MEET)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.MEET ? 'text-purple-600' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.MEET ? 'text-purple-700' : 'text-slate-600 hover:text-slate-900'}`}
               title="Video Date Hub (Google Meet)"
             >
-              <Video size={20} fill={view === AppView.MEET ? "currentColor" : "none"} className={view === AppView.MEET ? 'text-purple-600' : 'text-purple-500'} />
-              <span className={`text-[10px] font-bold ${view === AppView.MEET ? 'text-purple-600' : 'text-slate-500'}`}>VidDate</span>
+              <Video size={20} fill={view === AppView.MEET ? "currentColor" : "none"} aria-hidden="true" className={view === AppView.MEET ? 'text-purple-700' : 'text-purple-600'} />
+              <span className={`text-[10px] font-bold ${view === AppView.MEET ? 'text-purple-700' : 'text-slate-600'}`}>VidDate</span>
             </button>
             
             <button 
+              type="button"
               onClick={() => setView(AppView.CHAT_LIST)}
-              className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.CHAT_LIST ? 'text-rose-600' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.CHAT_LIST ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <MessageCircle size={20} fill={view === AppView.CHAT_LIST ? "currentColor" : "none"} />
+              <MessageCircle size={20} fill={view === AppView.CHAT_LIST ? "currentColor" : "none"} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Chats</span>
               {chats.some(c => c.unreadCount > 0) && (
-                <span className="absolute top-1.5 right-2.5 w-2 h-2 bg-rose-600 rounded-full"></span>
+                <span aria-hidden="true" className="absolute top-1.5 right-2.5 w-2 h-2 bg-rose-600 rounded-full"></span>
               )}
             </button>
             
             <button 
+              type="button"
               onClick={() => setView(AppView.PROFILE_SETUP)}
-              className="min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-slate-600 hover:text-slate-900 cursor-pointer"
             >
-              <UserIcon size={20} />
+              <UserIcon size={20} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Profile</span>
             </button>
           </div>
