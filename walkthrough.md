@@ -18,7 +18,7 @@
 |---|---|---|---|
 | API Keys & Secrets | `services/geminiServerService.ts`, `vite.config.ts` | Verified | `GEMINI_API_KEY` and `AHREFS_API_KEY` are read solely in server routes (`process.env`) and never bundled into browser code. |
 | Admin Route Isolation | `src/middleware/auth.ts`, `src/lib/adminAuth.ts` | Verified | All `/api/admin/*`, `GET/PATCH /api/reports`, and `GET/PATCH /api/support` routes verify Firebase ID tokens and require `email_verified === true` matching the verified owner account. |
-| Firestore Rules Deployment | `firestore.rules` | Needs Follow-Up | Verified locally with `npx eslint firestore.rules` and `npx tsx --test firestore.rules.test.ts`; awaiting explicit owner confirmation before deploying to production Firebase. |
+| Firestore Rules Deployment | `firestore.rules` | Verified | Verified locally (`0` ESLint security errors, `6/6` rule invariant tests passed) and deployed to project `lexical-apex-gqvh5` (`ai-studio-389731fa-e167-47fb-8cea-296d2b765f81`). |
 | Transitive Package Advisories | `package-lock.json` | Needs Follow-Up | `npm audit --omit=dev` flagged transitive advisories inside upstream SDK trees (`@google-cloud/storage` under `firebase-admin`, `body-parser`/`proxy-addr` under `express`, `ws` `<= 8.22.2`); upgrade minor/patch lockfile resolutions carefully when convenient. |
 
 ## PoC Verification
