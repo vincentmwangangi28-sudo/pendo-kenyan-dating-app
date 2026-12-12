@@ -260,6 +260,10 @@ export const signInWithGoogle = async () => {
     // Retry once silently for transient network/COOP errors before falling back to guest session
     if (isTransientOrCoopAuthError(error)) {
       googleAuthLogger.info('GOOGLE_AUTH', 'Silent retry / seamless guest fallback after COOP or network interruption', { code });
+    } else if (code === 'auth/unauthorized-domain') {
+      authNotificationService.handleAuthError(error, {
+        context: 'Authorized Domain',
+      });
     } else if (code === 'auth/popup-closed-by-user') {
       authNotificationService.handleAuthError(error, {
         context: 'Sign-In',
@@ -308,10 +312,14 @@ export const signInForGoogleMeet = async (): Promise<string> => {
   }
 
   googleAuthLogger.logGoogleMeetToken(false, null, lastError);
-  if (lastError?.code === 'auth/popup-closed-by-user' || lastError?.code === 'auth/popup-blocked') {
+  if (
+    lastError?.code === 'auth/popup-closed-by-user' ||
+    lastError?.code === 'auth/popup-blocked' ||
+    lastError?.code === 'auth/unauthorized-domain'
+  ) {
     authNotificationService.handleAuthError(lastError, {
       context: 'Google Meet OAuth',
-      retryAction: () => signInForGoogleMeet(),
+      retryAction: lastError?.code === 'auth/unauthorized-domain' ? undefined : () => signInForGoogleMeet(),
     });
   }
   throw lastError;

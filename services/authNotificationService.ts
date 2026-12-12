@@ -134,10 +134,11 @@ class AuthNotificationService {
       code === 'auth/unauthorized-domain' ||
       rawMessage.toLowerCase().includes('unauthorized-domain')
     ) {
-      title = 'Unauthorized Domain';
-      message = 'This domain is not registered in the Firebase Google OAuth authorized domains list.';
-      type = 'error';
-      actionText = options?.onOpenLogs ? 'Check Logs' : undefined;
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      title = 'Domain Needs Firebase Authorization';
+      message = `Domain "${currentHost}" is not in Firebase Authentication Authorized Domains yet. Continuing with guest access — add "${currentHost}" in Firebase Console → Authentication → Settings → Authorized domains to enable Google Sign-In.`;
+      type = 'warning';
+      actionText = undefined;
     }
     // 6. Account exists with different credential
     else if (

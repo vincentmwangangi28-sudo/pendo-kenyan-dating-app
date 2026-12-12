@@ -141,11 +141,27 @@ class GoogleAuthLogger {
   }
 
   public logGoogleSignInFailure(error: any) {
-    this.error('GOOGLE_AUTH', `Google Sign-In failed or popup was closed/blocked`, {
+    const code = String(error?.code || '');
+    const isExpectedEnvironmentNotice =
+      code === 'auth/unauthorized-domain' ||
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/popup-blocked' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/network-request-failed' ||
+      code === 'auth/operation-not-supported-in-this-environment';
+
+    const payload = {
       code: error?.code,
       message: error?.message || String(error),
-      name: error?.name
-    });
+      name: error?.name,
+      hostname: typeof window !== 'undefined' ? window.location.hostname : undefined,
+    };
+
+    if (isExpectedEnvironmentNotice) {
+      this.warn('GOOGLE_AUTH', `Google Sign-In interrupted (${code || 'environment'})`, payload);
+    } else {
+      this.error('GOOGLE_AUTH', `Google Sign-In failed`, payload);
+    }
   }
 
   public logGoogleMeetToken(success: boolean, token?: string | null, error?: any) {
@@ -155,9 +171,22 @@ class GoogleAuthLogger {
         tokenLength: token?.length || 0,
       });
     } else {
-      this.error('GOOGLE_MEET', 'Failed to acquire Google Meet OAuth token', {
+      const code = String(error?.code || '');
+      const payload = {
+        code: error?.code,
         error: error?.message || String(error),
-      });
+        hostname: typeof window !== 'undefined' ? window.location.hostname : undefined,
+      };
+      if (
+        code === 'auth/unauthorized-domain' ||
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/popup-blocked' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        this.warn('GOOGLE_MEET', `Google Meet OAuth interrupted (${code})`, payload);
+      } else {
+        this.error('GOOGLE_MEET', 'Failed to acquire Google Meet OAuth token', payload);
+      }
     }
   }
 
