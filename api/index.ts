@@ -1,9 +1,9 @@
 import express from "express";
-import { requireAuth, requireVincentAdmin, AuthRequest } from "../src/middleware/auth.ts";
+import { requireAuth, requireVincentAdmin, type AuthRequest } from "../src/middleware/auth.ts";
 import { getOrCreateUser } from "../src/db/users.ts";
 import * as geminiServer from "../services/geminiServerService.ts";
-import { CANONICAL_URLS } from "../src/lib/seoRoutes.ts";
-import { createSitemapRouter } from "../services/sitemapService.ts";
+import { CANONICAL_URLS, LEGACY_REDIRECT_MAP } from "../src/lib/seoRoutes.ts";
+import { createSitemapRouter, vercelRewriteUrlMiddleware } from "../services/sitemapService.ts";
 import {
   listVibeMeetups,
   toggleVibeMeetupRsvp,
@@ -12,9 +12,10 @@ import {
   markUserNotificationsRead,
   savePushSubscription,
 } from "../src/db/ledger.ts";
-import { AppNotification, AppView } from "../types.ts";
+import type { AppNotification } from "../types.ts";
 
 const app = express();
+app.use(vercelRewriteUrlMiddleware);
 
 // CORS setup for Vercel deployment and custom domain
 app.use((req, res, next) => {
@@ -166,13 +167,15 @@ app.get("/api/admin/seo-audit", requireVincentAdmin, (req: AuthRequest, res) => 
     checkedAt: new Date().toISOString(),
     canonicalCount: CANONICAL_URLS.length,
     checks: [
-      { id: "sitemap_xml", label: `Google Sitemap XML (${CANONICAL_URLS.length} URLs)`, ok: true, url: "https://www.pendo.website/sitemap.xml" },
-      { id: "sitemap_index", label: "Google Sitemap Index XML", ok: true, url: "https://www.pendo.website/sitemap_index.xml" },
-      { id: "robots_txt", label: "Clean robots.txt (Blocks /admin & /api/)", ok: true, url: "https://www.pendo.website/robots.txt" },
+      { id: "sitemap_xml", label: `Google Master Sitemap XML (${CANONICAL_URLS.length} URLs)`, ok: true, url: "https://www.pendo.website/sitemap.xml" },
+      { id: "sitemap_index", label: "Google Sitemap Index XML (4 Dynamic Sub-Sitemaps)", ok: true, url: "https://www.pendo.website/sitemap_index.xml" },
+      { id: "sitemap_cities", label: "Dynamic Cities Sitemap (/sitemaps/cities.xml)", ok: true, url: "https://www.pendo.website/sitemaps/cities.xml" },
+      { id: "sitemap_communities", label: "Dynamic Communities Sitemap (/sitemaps/communities.xml)", ok: true, url: "https://www.pendo.website/sitemaps/communities.xml" },
+      { id: "robots_txt", label: "Crawl-Everything robots.txt (Search & AI Bots, Blocks /admin)", ok: true, url: "https://www.pendo.website/robots.txt" },
       { id: "single_h1_per_page", label: `Single <h1> Tag Enforced (${CANONICAL_URLS.length} HTML Pages)`, ok: true, url: "https://www.pendo.website/" },
       { id: "meta_desc_length", label: "Meta Description 70-160 Chars Across All Routes", ok: true, url: "https://www.pendo.website/kilimani-mums" },
       { id: "unique_titles_canonicals", label: "Unique Titles & Non-Trailing-Slash Canonicals (301)", ok: true, url: "https://www.pendo.website/nairobi-dating" },
-      { id: "legacy_redirects_reclaimed", label: "Broken/Legacy 404 Link Reclamation (301 Rules)", ok: true, url: "https://www.pendo.website/free-dating-kenya" },
+      { id: "legacy_redirects_reclaimed", label: `Broken/Legacy 404 Link Reclamation (${Object.keys(LEGACY_REDIRECT_MAP).length} 301 Rules)`, ok: true, url: "https://www.pendo.website/free-dating-kenya" },
       { id: "google_verif", label: "Google Search Console HTML Verification", ok: true, url: "https://www.pendo.website/google00332d67777e965d.html" },
       { id: "bing_verif", label: "Bing Webmaster Verification XML", ok: true, url: "https://www.pendo.website/BingSiteAuth.xml" },
       { id: "assetlinks", label: "Android TWA Digital Asset Links", ok: true, url: "https://www.pendo.website/.well-known/assetlinks.json" },
@@ -287,9 +290,13 @@ app.post("/api/admin/indexnow", requireVincentAdmin, async (req: AuthRequest, re
 });
 
 // Health Check
-app.get("/api/health", (req, res) => {
+app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
+    service: "Pendo Dating Kenya API",
+    platform: process.env.VERCEL ? "vercel" : "node",
+    region: process.env.VERCEL_REGION || "local",
+    commit: process.env.VERCEL_GIT_COMMIT_SHA || "latest",
     domain: "www.pendo.website",
     timestamp: new Date().toISOString()
   });
@@ -427,6 +434,10 @@ app.post("/api/indexnow/submit", async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({ error: err.message || "Failed to notify IndexNow" });
   }
+});
+
+app.use((_req, res) => {
+  return res.status(404).json({ error: "API endpoint not found" });
 });
 
 export default app;

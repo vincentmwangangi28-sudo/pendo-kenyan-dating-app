@@ -1,15 +1,26 @@
 import { GoogleGenAI, Modality, Type } from "@google/genai";
-import { UserProfile, MatchProfile, HangoutSpot } from "../types";
+import type { UserProfile, MatchProfile, HangoutSpot } from "../types.ts";
 
-// Initialize Gemini Client
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY || process.env.API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    }
+let _aiClient: GoogleGenAI | null = null;
+function getAiClient(): GoogleGenAI {
+  if (!_aiClient) {
+    _aiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY || process.env.API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        }
+      }
+    });
   }
-});
+  return _aiClient;
+}
+
+const ai = {
+  get models() {
+    return getAiClient().models;
+  },
+};
 
 // Models Configuration
 const SEARCH_MODEL = "gemini-3.5-flash";

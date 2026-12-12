@@ -4,12 +4,13 @@ import * as schema from './schema.ts';
 
 const { Pool } = pg;
 
-// Function to create a new connection pool (supports Render DATABASE_URL & Cloud SQL variables).
 export const createPool = () => {
   if (process.env.DATABASE_URL) {
     return new Pool({
       connectionString: process.env.DATABASE_URL,
-      ssl: process.env.DATABASE_URL.includes('render.com') ? { rejectUnauthorized: false } : undefined,
+      ssl: process.env.DATABASE_URL.includes('render.com') || process.env.DATABASE_URL.includes('sslmode=require')
+        ? { rejectUnauthorized: false }
+        : undefined,
       connectionTimeoutMillis: 15000,
     });
   }
@@ -22,13 +23,22 @@ export const createPool = () => {
   });
 };
 
-// Create a pool instance.
-const pool = createPool();
+let cachedPool: pg.Pool | null = null;
 
-// Prevent unhandled pool-level errors from crashing the application
-pool.on('error', (err) => {
-  console.error('Unexpected error on idle SQL pool client:', err);
+function getPool(): pg.Pool {
+  if (!cachedPool) {
+    cachedPool = createPool();
+    cachedPool.on('error', (err) => {
+      console.error('Unexpected error on idle SQL pool client:', err);
+    });
+  }
+  return cachedPool;
+}
+
+export const db = new Proxy({} as ReturnType<typeof drizzle<typeof schema>>, {
+  get(_target, prop, receiver) {
+    const instance = drizzle(getPool(), { schema });
+    const value = Reflect.get(instance as object, prop, receiver);
+    return typeof value === 'function' ? value.bind(instance) : value;
+  },
 });
-
-// Initialize Drizzle with the pool and schema.
-export const db = drizzle(pool, { schema });

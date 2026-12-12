@@ -17,30 +17,71 @@
       "permanent": true
     },
     { "source": "/nairobi", "destination": "/nairobi-dating", "permanent": true },
+    { "source": "/westlands", "destination": "/westlands-kilimani-karen-dating", "permanent": true },
+    { "source": "/karen", "destination": "/westlands-kilimani-karen-dating", "permanent": true },
+    { "source": "/lavington", "destination": "/westlands-kilimani-karen-dating", "permanent": true },
     { "source": "/mombasa", "destination": "/mombasa-dating", "permanent": true },
     { "source": "/kisumu", "destination": "/kisumu-dating", "permanent": true },
     { "source": "/nakuru", "destination": "/nakuru-dating", "permanent": true },
     { "source": "/eldoret", "destination": "/eldoret-dating", "permanent": true },
+    { "source": "/kakamega", "destination": "/western-kenya-kakamega-bungoma-dating", "permanent": true },
+    { "source": "/bungoma", "destination": "/western-kenya-kakamega-bungoma-dating", "permanent": true },
+    { "source": "/kitale", "destination": "/western-kenya-kakamega-bungoma-dating", "permanent": true },
+    { "source": "/thika", "destination": "/thika-dating", "permanent": true },
+    { "source": "/diani", "destination": "/diani-dating", "permanent": true },
+    { "source": "/naivasha", "destination": "/naivasha-dating", "permanent": true },
+    { "source": "/nanyuki", "destination": "/nanyuki-dating", "permanent": true },
+    { "source": "/nyeri", "destination": "/nyeri-dating", "permanent": true },
+    { "source": "/machakos", "destination": "/machakos-dating", "permanent": true },
+    { "source": "/lamu", "destination": "/swahili-coast-lamu-malindi-dating", "permanent": true },
+    { "source": "/malindi", "destination": "/swahili-coast-lamu-malindi-dating", "permanent": true },
+    { "source": "/watamu", "destination": "/swahili-coast-lamu-malindi-dating", "permanent": true },
     { "source": "/diaspora", "destination": "/kenyan-diaspora", "permanent": true },
+    { "source": "/kilimani", "destination": "/kilimani-mums", "permanent": true },
+    { "source": "/ben10", "destination": "/ben10-dating-kenya", "permanent": true },
+    { "source": "/ben-10", "destination": "/ben10-dating-kenya", "permanent": true },
+    { "source": "/wababa", "destination": "/wababa-soft-life-kenya", "permanent": true },
+    { "source": "/soft-life", "destination": "/wababa-soft-life-kenya", "permanent": true },
+    { "source": "/campus", "destination": "/campus-dating-kenya", "permanent": true },
+    { "source": "/christian", "destination": "/christian-dating-kenya", "permanent": true },
+    { "source": "/muslim", "destination": "/muslim-dating-kenya", "permanent": true },
+    { "source": "/halal", "destination": "/muslim-dating-kenya", "permanent": true },
+    { "source": "/marriage", "destination": "/serious-relationships-kenya", "permanent": true },
+    { "source": "/serious-dating", "destination": "/serious-relationships-kenya", "permanent": true },
+    { "source": "/single-parents", "destination": "/single-parents-dating-kenya", "permanent": true },
+    { "source": "/single-mums", "destination": "/single-parents-dating-kenya", "permanent": true },
+    { "source": "/professionals", "destination": "/kenyan-professional-singles", "permanent": true },
+    { "source": "/dating-tips", "destination": "/online-dating-tips-kenya", "permanent": true },
+    { "source": "/whatsapp-groups", "destination": "/whatsapp-dating-groups-kenya-alternative", "permanent": true },
     { "source": "/mpesa", "destination": "/free-dating-kenya", "permanent": true },
     { "source": "/pricing", "destination": "/free-dating-kenya", "permanent": true },
     { "source": "/premium", "destination": "/free-dating-kenya", "permanent": true },
     { "source": "/safety", "destination": "/dating-safety-kenya", "permanent": true },
     { "source": "/stats", "destination": "/kenya-dating-statistics", "permanent": true },
-    { "source": "/tinder-alternative", "destination": "/tinder-bumble-alternative-kenya", "permanent": true }
+    { "source": "/tinder-alternative", "destination": "/tinder-bumble-alternative-kenya", "permanent": true },
+    { "source": "/over-30", "destination": "/mature-dating-over-30-kenya", "permanent": true },
+    { "source": "/sitemap", "destination": "/sitemap.xml", "permanent": true }
   ],
   "rewrites": [
     {
+      "source": "/api/sitemaps/(.*)",
+      "destination": "/api/sitemap?__p=/api/sitemaps/$1"
+    },
+    {
       "source": "/api/(.*)",
-      "destination": "/api"
+      "destination": "/api?__p=/api/$1"
     },
     {
       "source": "/sitemaps/(.*)",
-      "destination": "/api"
+      "destination": "/api/sitemap?__p=/sitemaps/$1"
     },
     {
       "source": "/(sitemap\\.xml|sitemap_index\\.xml|sitemap-.*\\.xml)",
-      "destination": "/api"
+      "destination": "/api/sitemap?__p=/$1"
+    },
+    {
+      "source": "/robots\\.txt",
+      "destination": "/api/sitemap?__p=/robots.txt"
     },
     {
       "source": "/((?!api|\\.well-known|llms\\.txt|ai-catalog\\.json|robots\\.txt|sitemaps|sitemap\\.xml|sitemap_index\\.xml|sitemap-.*\\.xml|manifest\\.webmanifest|sw\\.js|registerSW\\.js|workbox-.*\\.js|cguyxqk3krxuvjeesrp67h8cmz7cvvmn\\.txt|8zvbpmffgtwz251x44qqw5h5ugnvyyva\\.txt|BingSiteAuth\\.xml|bingsiteauth\\.xml|google00332d67777e965d\\.html|assets/|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2|xml|txt|json|webmanifest)).*)",
@@ -66,7 +107,20 @@
         },
         {
           "key": "Cache-Control",
-          "value": "public, max-age=3600, stale-while-revalidate=86400"
+          "value": "public, max-age=300, s-maxage=600, stale-while-revalidate=3600"
+        }
+      ]
+    },
+    {
+      "source": "/robots\\.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300, s-maxage=600, stale-while-revalidate=3600"
         }
       ]
     },
@@ -141,7 +195,7 @@
       ]
     },
     {
-      "source": "/(.*)\\.(png|jpg|jpeg|gif|svg|ico|webp|woff2|txt|xml|json)",
+      "source": "/(.*)\\.(png|jpg|jpeg|gif|svg|ico|webp|woff2)",
       "headers": [
         {
           "key": "Cache-Control",

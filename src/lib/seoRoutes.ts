@@ -27,7 +27,7 @@ export const KENYAN_VIBE_CIRCLES = [
 ] as const;
 
 export const SITE_ORIGIN = 'https://www.pendo.website';
-export const SITEMAP_LASTMOD = '2026-12-01';
+export const SITEMAP_LASTMOD = '2026-12-12';
 export const CONTENT_PUBLISHED_DATE = '2026-01-15';
 
 export const LEGACY_REDIRECT_MAP: Record<string, string> = {

@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
-import express, { Request, Response, Router } from 'express';
+import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import {
   SEO_ROUTES,
   SITE_ORIGIN,
   SITEMAP_LASTMOD,
-  SeoRouteConfig,
+  type SeoRouteConfig,
   generateRobotsTxt,
   getSitemapChangefreq,
   getSitemapPriority,
@@ -269,6 +269,21 @@ function sendXmlResponse(res: Response, xml: string): void {
   res.send(xml);
 }
 
+export function vercelRewriteUrlMiddleware(req: Request, _res: Response, next: NextFunction): void {
+  const rawUrl = req.url || '/';
+  const qIndex = rawUrl.indexOf('?');
+  if (qIndex !== -1) {
+    const params = new URLSearchParams(rawUrl.slice(qIndex + 1));
+    const override = params.get('__p');
+    if (override && override.startsWith('/')) {
+      params.delete('__p');
+      const rest = params.toString();
+      req.url = rest ? `${override}${override.includes('?') ? '&' : '?'}${rest}` : override;
+    }
+  }
+  next();
+}
+
 export function createSitemapRouter(): Router {
   const router = express.Router();
 
@@ -278,7 +293,7 @@ export function createSitemapRouter(): Router {
     res.status(200);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Length', String(Buffer.byteLength(robots, 'utf8')));
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600, stale-while-revalidate=3600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(robots);
   });
@@ -304,8 +319,14 @@ export function createSitemapRouter(): Router {
     }
   );
 
+  // Live diagnostics endpoint for sitemap crawler health (must precede parameterized :segment route)
+  router.get('/api/sitemaps/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getSitemapHealthSnapshot());
+  });
+
   // Dynamic parameterized route for individual sitemaps: /sitemaps/:segment.xml
-  router.get('/sitemaps/:segment', (req: Request, res: Response) => {
+  router.get(['/sitemaps/:segment', '/api/sitemaps/:segment'], (req: Request, res: Response) => {
     const rawSegment = Array.isArray(req.params.segment) ? req.params.segment[0] : req.params.segment;
     if (!rawSegment) {
       return res.status(404).type('text/plain').send('Sitemap segment not found');
@@ -333,12 +354,6 @@ export function createSitemapRouter(): Router {
       return sendXmlResponse(res, xml);
     }
   );
-
-  // Live diagnostics endpoint for sitemap crawler health
-  router.get('/api/sitemaps/status', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(getSitemapHealthSnapshot());
-  });
 
   return router;
 }

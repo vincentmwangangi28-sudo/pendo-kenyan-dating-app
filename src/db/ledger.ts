@@ -2,7 +2,7 @@ import { eq, and } from 'drizzle-orm';
 import { db } from './index.ts';
 import { meetupRsvps, pushSubscriptions } from './schema.ts';
 import { INITIAL_VIBE_MEETUPS } from '../lib/vibeCirclesData.ts';
-import { AppNotification, VibeMeetupEvent } from '../../types.ts';
+import type { AppNotification, VibeMeetupEvent } from '../../types.ts';
 
 const hasPostgresConfig = () => Boolean(process.env.DATABASE_URL || process.env.SQL_HOST);
 
