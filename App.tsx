@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import { UserProfile, MatchProfile, AppView, ChatSession, ChatMessage, GroupProfile, HangoutSpot, AppNotification } from './types';
+import { UserProfile, MatchProfile, AppView, ChatSession, ChatMessage, GroupProfile, HangoutSpot, AppNotification, ReportReason, SupportTicket } from './types';
 import { GoogleAuthButton } from './components/GoogleAuthButton';
 import { AuthNotification } from './components/AuthNotification';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -9,7 +9,10 @@ import { isVincentAdminUser } from './src/lib/adminAuth';
 import { SEO_ROUTES, SeoRouteConfig, findSeoRouteByPathOrHash, getFaqsForRoute, buildFaqPageSchema, getRouteEditorialData, KENYAN_VIBE_CIRCLES } from './src/lib/seoRoutes';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
-import { Heart, MessageCircle, User as UserIcon, Flame, MapPin, Mic, Loader2, Video, Phone, Shield, CheckCircle2, ShieldCheck, Sparkles, Globe, Check, WifiOff, Share2, Bell, Users, Gauge, Zap, Lock } from 'lucide-react';
+import { useToast } from './components/ui/ToastProvider';
+import { SafeAvatar } from './components/ui/SafeAvatar';
+import type { LegalTab } from './components/LegalSupportModal';
+import { Heart, MessageCircle, User as UserIcon, Flame, MapPin, Mic, Loader2, Video, Phone, Shield, CheckCircle2, ShieldCheck, Sparkles, Globe, Check, WifiOff, Share2, Bell, Users, Gauge, Zap, Lock, Settings, LifeBuoy } from 'lucide-react';
 
 // Code-split heavy interactive modules for fast mobile FCP & 90+ Lighthouse Performance
 const ProfileSetup = lazy(() => import('./components/ProfileSetup').then(m => ({ default: m.ProfileSetup })));
@@ -27,6 +30,9 @@ const AlikaRafikiModal = lazy(() => import('./components/AlikaRafikiModal').then
 const VibeCirclesHub = lazy(() => import('./components/VibeCirclesHub').then(m => ({ default: m.VibeCirclesHub })));
 const NotificationCenterModal = lazy(() => import('./components/NotificationCenterModal').then(m => ({ default: m.NotificationCenterModal })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const SettingsModal = lazy(() => import('./components/SettingsModal').then(m => ({ default: m.SettingsModal })));
+const LegalSupportModal = lazy(() => import('./components/LegalSupportModal').then(m => ({ default: m.LegalSupportModal })));
+const ReportBlockModal = lazy(() => import('./components/ReportBlockModal').then(m => ({ default: m.ReportBlockModal })));
 import type { User } from 'firebase/auth';
 import { getOrCreateGuestUser, AppAuthUser } from './services/guestSession';
 import { loadFirebase, hasSyncFirebaseHint, hasIndexedDbFirebaseSession } from './services/firebaseLoader';
@@ -55,7 +61,7 @@ function deg2rad(deg: number) {
 const PUBLIC_EVENTS_GROUP_ID = 'public_events_group_ke';
 
 // --- MOCK DATA ---
-const MOCK_MATCHES: MatchProfile[] = [
+const MOCK_MATCHES: MatchProfile[] = ([
   {
     id: '1',
     name: 'Wanjiku',
@@ -362,9 +368,9 @@ const MOCK_MATCHES: MatchProfile[] = [
     badges: ['Verified'],
     coordinates: { latitude: -1.2752, longitude: 36.7689 }
   }
-];
+] as MatchProfile[]).map((m) => ({ ...m, isSampleProfile: true }));
 
-const MOCK_GROUPS: ChatSession[] = [
+const MOCK_GROUPS: ChatSession[] = ([
   {
     matchId: PUBLIC_EVENTS_GROUP_ID,
     isGroup: true,
@@ -448,7 +454,7 @@ const MOCK_GROUPS: ChatSession[] = [
       { id: 'w1', senderId: 'u13', senderName: 'Hon. Omondi', text: 'Friday jazz night at Tribe Hotel — who is in Karen/Runda?', timestamp: new Date(Date.now() - 9600000) }
     ]
   }
-];
+] as ChatSession[]).map((g) => ({ ...g, isSampleChat: true }));
 
 const MOCK_VENUES: HangoutSpot[] = [
   // --- NAIROBI ---
@@ -1194,6 +1200,10 @@ const App: React.FC = () => {
 
   // Alika Rafiki (Viral WhatsApp Referral Program) Modal State
   const [isAlikaModalOpen, setIsAlikaModalOpen] = useState<boolean>(false);
+  const toast = useToast();
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [legalModalState, setLegalModalState] = useState<{ open: boolean; tab: LegalTab }>({ open: false, tab: 'PRIVACY' });
+  const [reportTarget, setReportTarget] = useState<{ id: string; name: string } | null>(null);
 
   const applySeoRouteMetadata = (route: SeoRouteConfig | null, fallbackCity?: string) => {
     const title = route
@@ -1324,16 +1334,15 @@ const App: React.FC = () => {
     }
   }, [view]);
 
-  const handleReferralReward = async (type: 'BOOST' | 'TRUST') => {
-    const newExpiresAt = Date.now() + 30 * 60 * 1000;
-    const newTrustScore = Math.min(100, (userProfile.trustScore || 80) + 10);
+  const handleReferralReward = async (_type: 'BOOST' | 'TRUST') => {
+    const newExpiresAt = Date.now() + 24 * 60 * 60 * 1000;
     const updated = {
       ...userProfile,
       boostExpiresAt: newExpiresAt,
-      trustScore: newTrustScore,
     };
     setUserProfile(updated);
     safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
+    toast.success('24-hour free Profile Boost activated for sharing Pendo!');
 
     if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
@@ -1343,7 +1352,6 @@ const App: React.FC = () => {
             firestoreMod.doc(firebase.db, 'users', authUser.uid),
             {
               boostExpiresAt: newExpiresAt,
-              trustScore: newTrustScore,
             },
             { merge: true }
           );
@@ -1469,13 +1477,25 @@ const App: React.FC = () => {
     loadFirebase()
       .then(({ firebase, firestoreMod }) => {
         if (!mounted || !firebase.auth.currentUser) return;
-        unsubscribeSnapshot = firestoreMod.onSnapshot(
+        const usersQuery = firestoreMod.query(
           firestoreMod.collection(firebase.db, 'users'),
+          firestoreMod.limit(50)
+        );
+        unsubscribeSnapshot = firestoreMod.onSnapshot(
+          usersQuery,
           (snapshot) => {
+            const blockedSet = new Set(userProfile.blockedUserIds || []);
             const remoteProfiles: MatchProfile[] = [];
             snapshot.forEach((docSnap) => {
               const data = docSnap.data() as UserProfile;
-              if (docSnap.id !== authUser.uid && data.name) {
+              if (
+                docSnap.id !== authUser.uid &&
+                data.name &&
+                data.isDiscoverable !== false &&
+                data.accountStatus !== 'DEACTIVATED' &&
+                data.suspended !== true &&
+                !blockedSet.has(docSnap.id)
+              ) {
                 remoteProfiles.push({
                   id: docSnap.id,
                   name: data.name,
@@ -1502,7 +1522,7 @@ const App: React.FC = () => {
             if (remoteProfiles.length > 0 && mounted) {
               setMatches(() => {
                 const existingIds = new Set(remoteProfiles.map(p => p.id));
-                const filteredMocks = MOCK_MATCHES.filter(m => !existingIds.has(m.id));
+                const filteredMocks = MOCK_MATCHES.filter(m => !existingIds.has(m.id) && !blockedSet.has(m.id));
                 return [...remoteProfiles, ...filteredMocks];
               });
             }
@@ -1713,18 +1733,30 @@ const App: React.FC = () => {
   };
 
   const handleProfileSave = async (profile: UserProfile) => {
+    if (!Number.isFinite(profile.age) || profile.age < 18 || profile.age > 99) {
+      toast.error('You must be 18 or older to use Pendo.');
+      setView(AppView.PROFILE_SETUP);
+      return;
+    }
+
     const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
     const computedScore = calculateTrustScore(profile).total;
-    const isAdult = (profile.age || 18) >= 18;
+    const isAdult = profile.age >= 18;
     const profileToSave = {
         uid: activeUid,
-        name: profile.name || 'New User',
-        age: profile.age >= 18 ? profile.age : 18,
-        location: profile.location || 'Nairobi',
-        bio: profile.bio || 'New member',
+        name: (profile.name || 'New User').slice(0, 80),
+        age: Math.floor(profile.age),
+        location: (profile.location || 'Nairobi').slice(0, 60),
+        bio: (profile.bio || 'New member').slice(0, 600),
         trustScore: computedScore,
         subscriptionTier: 'FREE',
         ageVerified: isAdult,
+        ageAttested18Plus: Boolean(profile.ageAttested18Plus ?? true),
+        isDiscoverable: profile.isDiscoverable !== false,
+        locationPrivacyMode: profile.locationPrivacyMode || 'CITY_ONLY',
+        notificationsEnabled: profile.notificationsEnabled !== false,
+        accountStatus: profile.accountStatus || 'ACTIVE',
+        blockedUserIds: Array.isArray(profile.blockedUserIds) ? profile.blockedUserIds.slice(0, 100) : [],
         dataSaverEnabled: Boolean(profile.dataSaverEnabled),
         ...(profile.vibeQuizCompleted ? { vibeQuizCompleted: true } : {}),
         ...((profile.recommendedVibeCircle && profile.recommendedVibeCircle.length > 0) && { recommendedVibeCircle: profile.recommendedVibeCircle }),
@@ -1744,13 +1776,13 @@ const App: React.FC = () => {
         const { firebase, firestoreMod } = await loadFirebase();
         if (firebase.auth.currentUser) {
           const docRef = firestoreMod.doc(firebase.db, 'users', activeUid);
-          const docSnap = await firestoreMod.getDoc(docRef).catch(() => null);
-          if (!docSnap || !docSnap.exists()) {
-            Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
-          } else {
-            Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
-          }
+          Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
           await firestoreMod.setDoc(docRef, profileToSave, { merge: true });
+          const birthYear = profile.birthYear || new Date().getFullYear() - Math.floor(profile.age);
+          await firebase.savePrivateUserInfo(activeUid, {
+            email: authUser.email || null,
+            birthYear,
+          }).catch(() => {});
         }
       }
     } catch (error) {
@@ -1764,10 +1796,16 @@ const App: React.FC = () => {
       trustScore: computedScore,
       subscriptionTier: 'FREE',
       ageVerified: isAdult,
+      ageAttested18Plus: Boolean(profile.ageAttested18Plus ?? true),
+      isDiscoverable: profile.isDiscoverable !== false,
+      locationPrivacyMode: profile.locationPrivacyMode || 'CITY_ONLY',
+      notificationsEnabled: profile.notificationsEnabled !== false,
+      accountStatus: profile.accountStatus || 'ACTIVE',
       dataSaverEnabled: Boolean(profile.dataSaverEnabled),
     };
     safeStorage.setItem('pendo_user_profile', JSON.stringify(updatedFullProfile));
     setUserProfile(updatedFullProfile);
+    toast.success('Profile saved! Ready to meet verified Kenyan singles.');
     setView(activeSeoRoute?.openView === 'VIBES' ? AppView.VIBES : AppView.DISCOVERY);
   };
 
@@ -1799,6 +1837,7 @@ const App: React.FC = () => {
         matchId: match.id,
         matchName: match.name,
         matchPhoto: match.photoUrl,
+        isSampleChat: Boolean(match.isSampleProfile),
         lastMessage: `You matched with ${match.name}! Sema Vipi 👋`,
         unreadCount: 1,
         messages: [
@@ -1916,11 +1955,183 @@ const App: React.FC = () => {
     setView(AppView.CHAT_ROOM);
   };
 
-  const handleBlockUser = (matchId: string) => {
+  const handleBlockUser = async (matchId: string, matchName?: string) => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    const nextBlocked = Array.from(new Set([...(userProfile.blockedUserIds || []), matchId]));
+    const updatedProfile = { ...userProfile, blockedUserIds: nextBlocked };
+    setUserProfile(updatedProfile);
+    safeStorage.setItem('pendo_user_profile', JSON.stringify(updatedProfile));
     setChats(prev => prev.filter(c => c.matchId !== matchId));
     setMatches(prev => prev.filter(m => m.id !== matchId));
     setView(AppView.CHAT_LIST);
     setActiveChatId(null);
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase } = await loadFirebase();
+        await firebase.blockUserInFirestore(activeUid, matchId, matchName || 'Member');
+      } catch {}
+    }
+    toast.info(`${matchName || 'User'} has been blocked.`);
+  };
+
+  const handleSubmitReportAndBlock = async (payload: {
+    targetUserId: string;
+    targetUserName: string;
+    reason: ReportReason;
+    details: string;
+    blockUser: boolean;
+  }) => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    let token = '';
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase } = await loadFirebase();
+        token = (await firebase.auth.currentUser?.getIdToken()) || '';
+      } catch {}
+    }
+
+    const res = await fetch('/api/reports', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        reporterId: activeUid,
+        reporterName: userProfile.name || authUser?.displayName || 'Pendo Member',
+        targetUserId: payload.targetUserId,
+        targetUserName: payload.targetUserName,
+        reason: payload.reason,
+        details: payload.details,
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.report) {
+      throw new Error(data?.error || 'Could not submit safety report.');
+    }
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase } = await loadFirebase();
+        await firebase.submitUserReportToFirestore(data.report);
+      } catch {}
+    }
+
+    if (payload.blockUser) {
+      await handleBlockUser(payload.targetUserId, payload.targetUserName);
+    }
+  };
+
+  const handleUnblockUser = async (targetUserId: string) => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    const nextBlocked = (userProfile.blockedUserIds || []).filter((id) => id !== targetUserId);
+    const updatedProfile = { ...userProfile, blockedUserIds: nextBlocked };
+    setUserProfile(updatedProfile);
+    safeStorage.setItem('pendo_user_profile', JSON.stringify(updatedProfile));
+
+    const mockRestore = MOCK_MATCHES.find((m) => m.id === targetUserId);
+    if (mockRestore) {
+      setMatches((prev) => (prev.some((m) => m.id === targetUserId) ? prev : [...prev, mockRestore]));
+    }
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase } = await loadFirebase();
+        await firebase.unblockUserInFirestore(activeUid, targetUserId);
+      } catch {}
+    }
+    toast.success('Profile unblocked.');
+  };
+
+  const handleUpdateSettings = async (patch: Partial<UserProfile>) => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    const updated = { ...userProfile, ...patch };
+    setUserProfile(updated);
+    safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase, firestoreMod } = await loadFirebase();
+        if (firebase.auth.currentUser) {
+          await firestoreMod.setDoc(
+            firestoreMod.doc(firebase.db, 'users', activeUid),
+            patch,
+            { merge: true }
+          );
+        }
+      } catch {}
+    }
+    toast.success('Settings updated.');
+  };
+
+  const handleDeactivateAccount = async () => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    const updated: UserProfile = {
+      ...userProfile,
+      accountStatus: 'DEACTIVATED',
+      isDiscoverable: false,
+    };
+    setUserProfile(updated);
+    safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase } = await loadFirebase();
+        await firebase.setAccountStatusInFirestore(activeUid, 'DEACTIVATED');
+      } catch {}
+    }
+    toast.info('Account paused and hidden from Discovery.');
+  };
+
+  const handleReactivateAccount = async () => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    const updated: UserProfile = {
+      ...userProfile,
+      accountStatus: 'ACTIVE',
+      isDiscoverable: true,
+    };
+    setUserProfile(updated);
+    safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase } = await loadFirebase();
+        await firebase.setAccountStatusInFirestore(activeUid, 'ACTIVE');
+      } catch {}
+    }
+    toast.success('Welcome back! Your profile is visible in Discovery again.');
+  };
+
+  const handleDeleteAccount = async () => {
+    try {
+      if (authUser && !authUser.isAnonymous) {
+        const { firebase } = await loadFirebase();
+        await firebase.deleteUserAccountDataInFirestore();
+      }
+      safeStorage.removeItem('pendo_user_profile');
+      safeStorage.removeItem('pendo_has_firebase_session');
+      safeStorage.removeItem('pendo_guest_user');
+      setUserProfile(INITIAL_PROFILE);
+      setAuthUser(null);
+      setView(AppView.LANDING);
+      toast.success('Your Pendo account and profile data have been deleted.');
+    } catch (err: any) {
+      if (String(err?.code || '').includes('requires-recent-login')) {
+        toast.error('For security, please sign out and sign back in with Google before deleting your account.');
+      } else {
+        toast.error(err?.message || 'Unable to delete account right now.');
+      }
+    }
+  };
+
+  const handlePersistSupportTicket = async (ticket: SupportTicket) => {
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const { firebase } = await loadFirebase();
+        await firebase.submitSupportTicketToFirestore(ticket);
+      } catch {}
+    }
   };
 
   const handleSendMessageToChat = (chatId: string, text: string, imageUrl?: string, audioUrl?: string) => {
@@ -1978,109 +2189,110 @@ const App: React.FC = () => {
       })();
     }
 
-    // Simulate "Delivered" and "Read"
-    setTimeout(() => {
-       setChats(prev => prev.map(chat => {
-          if (chat.matchId === chatId) {
-            return {
-              ...chat,
-              messages: chat.messages.map(m => m.id === newMessage.id ? { ...m, status: 'delivered' } : m)
-            };
-          }
-          return chat;
-       }));
-       
-       setTimeout(() => {
+    // Demo auto-reply runs ONLY for bundled sample chats or the public events bot channel
+    if (currentChat?.isSampleChat || chatId === PUBLIC_EVENTS_GROUP_ID) {
+      // Simulate "Delivered" and "Read"
+      setTimeout(() => {
          setChats(prev => prev.map(chat => {
             if (chat.matchId === chatId) {
               return {
                 ...chat,
-                messages: chat.messages.map(m => m.id === newMessage.id ? { ...m, status: 'read' } : m)
+                messages: chat.messages.map(m => m.id === newMessage.id ? { ...m, status: 'delivered' } : m)
               };
             }
             return chat;
          }));
-       }, 1500);
-    }, 500);
+         
+         setTimeout(() => {
+           setChats(prev => prev.map(chat => {
+              if (chat.matchId === chatId) {
+                return {
+                  ...chat,
+                  messages: chat.messages.map(m => m.id === newMessage.id ? { ...m, status: 'read' } : m)
+                };
+              }
+              return chat;
+           }));
+         }, 1500);
+      }, 500);
 
-    // Simulate Typing
-    setTimeout(() => {
-        let typerName = 'Someone';
-        if (currentChat && !currentChat.isGroup) {
-            typerName = currentChat.matchName;
+      setTimeout(() => {
+          let typerName = 'Someone';
+          if (currentChat && !currentChat.isGroup) {
+              typerName = currentChat.matchName;
+          } else {
+              const groupMembers = ['Alex', 'Brian', 'Stacy', 'Maureen', 'Ken', 'Njeri'];
+              typerName = groupMembers[Math.floor(Math.random() * groupMembers.length)];
+          }
+          
+          setTypingStatus(prev => ({
+              ...prev,
+              [chatId]: [typerName]
+          }));
+      }, 1000);
+
+      setTimeout(() => {
+        setTypingStatus(prev => ({ ...prev, [chatId]: [] }));
+        const chatToCheck = chats.find(c => c.matchId === chatId);
+        let responseMsg: ChatMessage;
+
+        if (chatToCheck?.isGroup) {
+           if (chatToCheck.matchId === PUBLIC_EVENTS_GROUP_ID) {
+               responseMsg = {
+                   id: (Date.now() + 1).toString(),
+                   senderId: 'bot',
+                   senderName: 'Nairobi Bot 🤖',
+                   text: "I'll keep looking for more events! Check back later.",
+                   isDemoReply: true,
+                   timestamp: new Date()
+               };
+           } else {
+               const groupResponses = [
+                 "Totally agree!",
+                 "When is the next meetup?",
+                 "Has anyone been there before?",
+                 "That sounds awesome.",
+                 "Who is free this weekend?",
+               ];
+               responseMsg = {
+                  id: (Date.now() + 1).toString(),
+                  senderId: 'other',
+                  senderName: 'Sample Member',
+                  text: groupResponses[Math.floor(Math.random() * groupResponses.length)],
+                  isDemoReply: true,
+                  timestamp: new Date()
+               };
+           }
         } else {
-            const groupMembers = ['Alex', 'Brian', 'Stacy', 'Maureen', 'Ken', 'Njeri'];
-            typerName = groupMembers[Math.floor(Math.random() * groupMembers.length)];
+            const responses = [
+              "Asante sana! That made my day 😊🇰🇪",
+              "Haha that's awesome! Tell me more.",
+              "No way! I was thinking the same thing.",
+              "We should definitely check out that spot this weekend!"
+            ];
+            const randomResponse = responses[Math.floor(Math.random() * responses.length)];
+            
+            responseMsg = {
+              id: (Date.now() + 1).toString(),
+              senderId: chatId,
+              text: randomResponse,
+              isDemoReply: true,
+              timestamp: new Date()
+            };
         }
         
-        setTypingStatus(prev => ({
-            ...prev,
-            [chatId]: [typerName]
+        setChats(prev => prev.map(chat => {
+          if (chat.matchId === chatId) {
+            return {
+              ...chat,
+              messages: [...chat.messages, responseMsg],
+              lastMessage: responseMsg.text
+            };
+          }
+          return chat;
         }));
-    }, 1000);
-
-    // Mock response after 3 seconds
-    setTimeout(() => {
-      setTypingStatus(prev => ({ ...prev, [chatId]: [] }));
-      const chatToCheck = chats.find(c => c.matchId === chatId);
-      let responseMsg: ChatMessage;
-
-      if (chatToCheck?.isGroup) {
-         if (chatToCheck.matchId === PUBLIC_EVENTS_GROUP_ID) {
-             responseMsg = {
-                 id: (Date.now() + 1).toString(),
-                 senderId: 'bot',
-                 senderName: 'Nairobi Bot 🤖',
-                 text: "I'll keep looking for more events! Check back later.",
-                 timestamp: new Date()
-             };
-         } else {
-             const groupResponses = [
-               "Totally agree!",
-               "When is the next meetup?",
-               "Has anyone been there before?",
-               "😂😂😂",
-               "That sounds awesome.",
-               "Drinks on me tonight!",
-               "Who is closest to the DJ?",
-               "This place is packed!"
-             ];
-             responseMsg = {
-                id: (Date.now() + 1).toString(),
-                senderId: 'other',
-                senderName: 'Group Member', 
-                text: groupResponses[Math.floor(Math.random() * groupResponses.length)],
-                timestamp: new Date()
-             };
-         }
-      } else {
-          const responses = [
-            "Asante sana! That made my day 😊🇰🇪",
-            "Haha that's awesome! Tell me more.",
-            "No way! I was thinking the same thing.",
-            "We should definitely check out that spot this weekend!"
-          ];
-          const randomResponse = responses[Math.floor(Math.random() * responses.length)];
-          
-          responseMsg = {
-            id: (Date.now() + 1).toString(),
-            senderId: chatId,
-            text: randomResponse,
-            timestamp: new Date()
-          };
-      }
-      
-      setChats(prev => prev.map(chat => {
-        if (chat.matchId === chatId) {
-          return {
-            ...chat,
-            messages: [...chat.messages, responseMsg],
-            lastMessage: responseMsg.text
-          };
-        }
-        return chat;
-      }));
-    }, 3000);
+      }, 3000);
+    }
   };
 
   const handleSendMessage = (text: string, imageUrl?: string, audioUrl?: string) => {
@@ -2138,13 +2350,21 @@ const App: React.FC = () => {
       );
   }
 
+  const blockedSet = new Set(userProfile.blockedUserIds || []);
+  const visibleMatches = matches.filter((m) => !blockedSet.has(m.id));
+  const visibleChats = chats.filter((c) => !blockedSet.has(c.matchId));
+  const blockedProfilesList = (userProfile.blockedUserIds || []).map((id) => ({
+    id,
+    name: matches.find((m) => m.id === id)?.name || MOCK_MATCHES.find((m) => m.id === id)?.name || `Member ${id.slice(0, 6)}`,
+  }));
+
   const activeTrustScore = userProfile.trustScore || calculateTrustScore(userProfile).total;
   const activeCityData = KENYAN_CITY_DIRECTORY[selectedLandingCity] || KENYAN_CITY_DIRECTORY.Nairobi;
   const activeVibeFilter = selectedLandingVibe !== 'All Vibes' ? selectedLandingVibe : activeSeoRoute?.defaultVibe;
   const vibeFilteredSingles = activeVibeFilter
-    ? matches.filter(m => (m.vibeCircle || '').toLowerCase() === activeVibeFilter.toLowerCase())
+    ? visibleMatches.filter(m => (m.vibeCircle || '').toLowerCase() === activeVibeFilter.toLowerCase())
     : [];
-  const cityOnlySingles = matches.filter(m => m.location.toLowerCase() === selectedLandingCity.toLowerCase());
+  const cityOnlySingles = visibleMatches.filter(m => m.location.toLowerCase() === selectedLandingCity.toLowerCase());
   const cityPreviewSingles = vibeFilteredSingles.length > 0 ? vibeFilteredSingles : cityOnlySingles;
 
   const renderContent = () => {
@@ -2487,16 +2707,53 @@ const App: React.FC = () => {
               <AdSenseBanner className="max-w-sm mx-auto mt-4" />
             </div>
             
-            <footer className="relative z-10 text-center pb-2 text-[11px] text-white font-bold">
-              <span>Protected by Pendo Ngao Trust Shield &amp; Firebase Security Rules</span>
+            <footer className="relative z-10 text-center pb-3 pt-2 text-[11px] text-white font-bold space-y-2">
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setLegalModalState({ open: true, tab: 'PRIVACY' })}
+                  className="underline hover:text-amber-200 cursor-pointer"
+                >
+                  Privacy Policy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModalState({ open: true, tab: 'TERMS' })}
+                  className="underline hover:text-amber-200 cursor-pointer"
+                >
+                  Terms &amp; 18+
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModalState({ open: true, tab: 'SAFETY' })}
+                  className="underline hover:text-amber-200 cursor-pointer"
+                >
+                  Safety Center
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModalState({ open: true, tab: 'SUPPORT' })}
+                  className="underline hover:text-amber-200 cursor-pointer"
+                >
+                  Help &amp; Support
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-200 font-semibold">
+                Protected by Pendo Ngao Trust Shield &amp; Firebase Security Rules
+              </p>
             </footer>
           </main>
         );
 
       case AppView.PROFILE_SETUP:
         return (
-          <main id="main-content" className="min-h-screen bg-slate-50 pt-8">
-            <ProfileSetup initialProfile={userProfile} onSave={handleProfileSave} />
+          <main id="main-content" className="min-h-screen bg-slate-50 pt-8 pb-10">
+            <ProfileSetup
+              initialProfile={userProfile}
+              onSave={handleProfileSave}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              onOpenLegal={(tab) => setLegalModalState({ open: true, tab })}
+            />
           </main>
         );
 
@@ -2619,18 +2876,48 @@ const App: React.FC = () => {
                  )}
                  <button
                    type="button"
+                   onClick={() => setIsSettingsOpen(true)}
+                   className="min-w-[36px] min-h-[36px] p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+                   title="Settings & Privacy"
+                   aria-label="Open Settings"
+                 >
+                   <Settings size={16} aria-hidden="true" />
+                 </button>
+                 <button
+                   type="button"
+                   onClick={() => setLegalModalState({ open: true, tab: 'SUPPORT' })}
+                   className="min-w-[36px] min-h-[36px] p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full hidden sm:flex items-center justify-center transition-colors cursor-pointer"
+                   title="Safety & Support"
+                   aria-label="Help and Support"
+                 >
+                   <LifeBuoy size={16} aria-hidden="true" />
+                 </button>
+                 <button
+                   type="button"
                    onClick={() => setSafetyModal({ isOpen: true, tab: 'TRUST' })}
                    className={`w-8 h-8 rounded-full bg-slate-200 overflow-hidden border border-slate-300 relative cursor-pointer ${userProfile.boostExpiresAt && userProfile.boostExpiresAt > Date.now() ? 'ring-2 ring-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.5)]' : ''}`}
                    title="View Profile & Verification"
                    aria-label="View Profile & Verification"
                  >
-                   <img src={userProfile.photoUrl} alt="Your profile photo" className="w-full h-full object-cover"/>
+                   <SafeAvatar src={userProfile.photoUrl} name={userProfile.name || 'You'} className="w-full h-full object-cover" />
                  </button>
               </div>
             </div>
+            {userProfile.accountStatus === 'DEACTIVATED' && (
+              <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                <span className="font-semibold">Your profile is currently paused and hidden from Discovery.</span>
+                <button
+                  type="button"
+                  onClick={handleReactivateAccount}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                >
+                  Reactivate Profile
+                </button>
+              </div>
+            )}
             <Discovery 
               userProfile={userProfile}
-              matches={matches}
+              matches={visibleMatches}
               hangoutSpots={MOCK_VENUES}
               initialCity={activeSeoRoute && !activeSeoRoute.defaultVibe ? activeSeoRoute.city : (selectedLandingCity !== 'Nairobi' && !activeVibeFilter ? selectedLandingCity : 'All Kenya')}
               initialVibe={discoveryVibeOverride || activeVibeFilter || 'All Vibes'}
@@ -2639,6 +2926,7 @@ const App: React.FC = () => {
               onBoost={() => handleBoost(30 * 60 * 1000)}
               onOpenSafetyModal={() => setSafetyModal({ isOpen: true, tab: 'TRUST' })}
               onOpenAlikaModal={() => setIsAlikaModalOpen(true)}
+              onReportBlockUser={(match) => setReportTarget({ id: match.id, name: match.name })}
             />
           </main>
         );
@@ -2700,7 +2988,7 @@ const App: React.FC = () => {
               </button>
             </div>
             <ChatList 
-              chats={chats} 
+              chats={visibleChats} 
               onSelectChat={handleSelectChat} 
               onCreateGroup={() => setView(AppView.GROUP_CREATION)}
             />
@@ -2718,8 +3006,8 @@ const App: React.FC = () => {
         );
 
       case AppView.CHAT_ROOM:
-        const activeSession = chats.find(c => c.matchId === activeChatId);
-        const activeMatch = matches.find(m => m.id === activeChatId);
+        const activeSession = visibleChats.find(c => c.matchId === activeChatId);
+        const activeMatch = visibleMatches.find(m => m.id === activeChatId);
         
         if (!activeSession) return <main id="main-content">Error loading chat</main>;
         
@@ -2732,7 +3020,8 @@ const App: React.FC = () => {
               onBack={() => setView(AppView.CHAT_LIST)}
               onSendMessage={handleSendMessage}
               onDeleteMessage={handleDeleteMessage}
-              onBlockUser={handleBlockUser}
+              onBlockUser={(id) => handleBlockUser(id, activeSession.matchName)}
+              onOpenReportBlock={(id, name) => setReportTarget({ id, name })}
               typingUsers={typingStatus[activeSession.matchId]}
               onOpenSafetyCheckin={(matchName) =>
                 setSafetyModal({ isOpen: true, tab: 'CHECKIN', matchName })
@@ -2917,6 +3206,45 @@ const App: React.FC = () => {
             userName={userProfile.name}
             userCity={userProfile.location}
             onRewardEarned={handleReferralReward}
+          />
+        )}
+
+        {isSettingsOpen && (
+          <SettingsModal
+            open={isSettingsOpen}
+            userProfile={userProfile}
+            isGuestUser={!authUser || Boolean(authUser.isAnonymous)}
+            blockedProfiles={blockedProfilesList}
+            onClose={() => setIsSettingsOpen(false)}
+            onUpdateSettings={handleUpdateSettings}
+            onUnblockUser={handleUnblockUser}
+            onDeactivateAccount={handleDeactivateAccount}
+            onDeleteAccount={handleDeleteAccount}
+            onOpenLegalTab={(tab) => {
+              setIsSettingsOpen(false);
+              setLegalModalState({ open: true, tab });
+            }}
+          />
+        )}
+
+        {legalModalState.open && (
+          <LegalSupportModal
+            open={legalModalState.open}
+            initialTab={legalModalState.tab}
+            userId={activeUserId}
+            userEmail={authUser?.email || ''}
+            onClose={() => setLegalModalState((prev) => ({ ...prev, open: false }))}
+            onSubmitTicket={handlePersistSupportTicket}
+          />
+        )}
+
+        {reportTarget && (
+          <ReportBlockModal
+            open={Boolean(reportTarget)}
+            targetUserId={reportTarget.id}
+            targetUserName={reportTarget.name}
+            onClose={() => setReportTarget(null)}
+            onSubmitReportAndBlock={handleSubmitReportAndBlock}
           />
         )}
       </Suspense>

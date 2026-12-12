@@ -7,6 +7,9 @@ import { INTERESTS_LIST } from './ProfileSetup';
 import { KENYAN_VIBE_CIRCLES } from '../src/lib/seoRoutes';
 import { Map as PigeonMap, Marker, Overlay } from 'pigeon-maps';
 import { VibeHeatmap } from './VibeHeatmap';
+import { SafeAvatar } from './ui/SafeAvatar';
+import { decodeGeminiSpeechToAudioBuffer } from '../services/mediaUtils';
+import { useToast } from './ui/ToastProvider';
 
 interface DiscoveryProps {
   userProfile: UserProfile;
@@ -19,6 +22,7 @@ interface DiscoveryProps {
   onBoost: () => void;
   onOpenSafetyModal?: () => void;
   onOpenAlikaModal?: () => void;
+  onReportBlockUser?: (match: MatchProfile) => void;
 }
 
 export type GenderPreference = 'ALL' | 'Female' | 'Male' | 'Non-binary';
@@ -60,8 +64,10 @@ const normalizeProfileGender = (gender?: string): 'Female' | 'Male' | 'Non-binar
   return 'Other';
 };
 
-export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hangoutSpots = [], initialCity, initialVibe, onLike, onPass, onBoost, onOpenAlikaModal }) => {
+export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hangoutSpots = [], initialCity, initialVibe, onLike, onPass, onBoost, onOpenAlikaModal, onReportBlockUser }) => {
+  const toast = useToast();
   const [viewMode, setViewMode] = useState<'cards' | 'map' | 'heatmap'>('cards');
+  const [selectedSpot, setSelectedSpot] = useState<HangoutSpot | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedCity, setSelectedCity] = useState<string>(initialCity || 'All Kenya');
   const [selectedVibe, setSelectedVibe] = useState<string>(initialVibe || 'All Vibes');
@@ -355,58 +361,30 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
           setIsPlayingBio(false);
           return;
       }
-      
+
+      if (!currentMatch?.bio) return;
       setIsPlayingBio(true);
       const base64 = await generateSpeech(currentMatch.bio);
       if (base64) {
-          // Decode base64 to binary
-            const binaryString = atob(base64);
-            const len = binaryString.length;
-            const bytes = new Uint8Array(len);
-            for (let i = 0; i < len; i++) {
-                bytes[i] = binaryString.charCodeAt(i);
-            }
-            
-            // Create Blob and Audio
-            const blob = new Blob([bytes], { type: 'audio/mp3' }); // Gemini returns raw pcm usually but browser handles blob url often. Wait, docs say raw PCM.
-            // Actually prompt instruction for TTS says: "The audio bytes returned by the API is raw PCM data. It is not a standard file format... contains no header"
-            // So we need AudioContext to decode.
-            
-            try {
-                const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)({sampleRate: 24000});
-                
-                // Convert Uint8Array to ArrayBuffer
-                const arrayBuffer = bytes.buffer;
-                
-                // Decode Raw PCM - Since it's raw, decodeAudioData might fail if it expects a header.
-                // However, Gemini 2.5 TTS might return WAV with header if configured? 
-                // The instruction says "raw PCM". We need to construct a WAV header or use AudioBuffer directly.
-                // Let's manually create a Float32 buffer for simple playback if decode fails.
-                
-                // Simpler approach for React Component: Use the provided example code logic for decoding.
-                
-                const dataInt16 = new Int16Array(arrayBuffer);
-                const buffer = audioContext.createBuffer(1, dataInt16.length, 24000);
-                const channelData = buffer.getChannelData(0);
-                for (let i = 0; i < dataInt16.length; i++) {
-                   channelData[i] = dataInt16[i] / 32768.0;
-                }
-                
-                const source = audioContext.createBufferSource();
-                source.buffer = buffer;
-                source.connect(audioContext.destination);
-                source.start();
-                
-                source.onended = () => setIsPlayingBio(false);
-                
-                // We can't easily pause a BufferSource node and resume, so 'toggle' just stops it.
-                setBioAudio({ pause: () => source.stop() } as any);
-
-            } catch (err) {
-                console.error("Audio playback error", err);
-                setIsPlayingBio(false);
-            }
+          try {
+              const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+              if (audioContext.state === 'suspended') {
+                  await audioContext.resume();
+              }
+              const buffer = await decodeGeminiSpeechToAudioBuffer(audioContext, base64);
+              const source = audioContext.createBufferSource();
+              source.buffer = buffer;
+              source.connect(audioContext.destination);
+              source.start(0);
+              source.onended = () => setIsPlayingBio(false);
+              setBioAudio({ pause: () => source.stop() } as any);
+          } catch (err) {
+              console.error("Audio playback error", err);
+              toast.error("Could not play voice bio preview.");
+              setIsPlayingBio(false);
+          }
       } else {
+          toast.info("Voice bio playback is unavailable right now.");
           setIsPlayingBio(false);
       }
   };
@@ -770,16 +748,15 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
       >
         
         <div className="absolute inset-0 rounded-3xl overflow-hidden">
-          <img 
+          <SafeAvatar
             src={
               userProfile.dataSaverEnabled && currentMatch.photoUrl.includes('picsum.photos')
                 ? currentMatch.photoUrl.replace('/400/600', '/240/360')
                 : currentMatch.photoUrl
-            } 
-            alt={currentMatch.name}
+            }
+            name={currentMatch.name}
             loading={userProfile.dataSaverEnabled ? 'lazy' : 'eager'}
-            decoding="async"
-            className="w-full h-full object-cover pointer-events-none" 
+            className="w-full h-full object-cover pointer-events-none"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/80" />
         </div>
@@ -800,7 +777,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
         <div className="absolute bottom-0 left-0 right-0 p-6 text-white no-swipe">
           <div className="flex items-end justify-between mb-2">
             <div>
-              <div className="flex items-center gap-2 mb-1.5 pointer-events-none">
+              <div className="flex flex-wrap items-center gap-2 mb-1.5 pointer-events-none">
                 {currentMatch.isVerified && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-600/90 text-white text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-sm">
                     <ShieldCheck size={11} /> Verified · {currentMatch.trustScore || 92}% Trust
@@ -814,6 +791,11 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                 {isCompatible && (
                   <span className="px-2 py-0.5 rounded bg-rose-600/90 text-white text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-sm">
                     High Vibe Match
+                  </span>
+                )}
+                {currentMatch.isSampleProfile && (
+                  <span className="px-2 py-0.5 rounded bg-slate-900/80 text-amber-200 text-[10px] font-bold uppercase tracking-wider backdrop-blur-sm">
+                    Sample Profile
                   </span>
                 )}
               </div>
@@ -910,7 +892,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                {horoscope && (
                  <div className="mb-4 bg-purple-900/60 backdrop-blur-sm p-3 rounded-xl border border-purple-400/30">
                    <div className="flex items-center gap-2 text-purple-200 text-xs font-bold uppercase mb-1">
-                     <Moon size={12} aria-hidden="true" /> Daily Horoscope
+                     <Moon size={12} aria-hidden="true" /> AI-Assisted Horoscope
                    </div>
                    <p className="text-sm text-purple-50 leading-relaxed">{horoscope}</p>
                  </div>
@@ -919,7 +901,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                {vibeCheck && (
                  <div className="mb-4 bg-indigo-900/60 backdrop-blur-sm p-3 rounded-xl border border-indigo-400/30">
                    <div className="flex items-center gap-2 text-indigo-200 text-xs font-bold uppercase mb-1">
-                     <Sparkles size={12} aria-hidden="true" /> AI Vibe Check
+                     <Sparkles size={12} aria-hidden="true" /> AI-Assisted Vibe Check
                    </div>
                    <p className="text-sm text-indigo-50 leading-relaxed">{vibeCheck}</p>
                  </div>
@@ -941,11 +923,25 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                    <p className="text-sm leading-relaxed text-slate-100">"{currentMatch.bio}"</p>
                </div>
                
-               <div className="pt-2 border-t border-white/10 text-xs text-slate-200">
-                  <span className="text-slate-400 font-semibold uppercase tracking-wider text-[10px] block mb-1">Shared Interests & Passions</span>
-                  <p className="font-medium text-white/95">
-                    {currentMatch.interests.join(' · ')}
-                  </p>
+               <div className="pt-2 border-t border-white/10 text-xs text-slate-200 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-slate-400 font-semibold uppercase tracking-wider text-[10px] block mb-1">Shared Interests & Passions</span>
+                    <p className="font-medium text-white/95">
+                      {currentMatch.interests.join(' · ')}
+                    </p>
+                  </div>
+                  {onReportBlockUser && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onReportBlockUser(currentMatch);
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-rose-600 text-white text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                    >
+                      Report / Block
+                    </button>
+                  )}
                </div>
             </div>
          )}
@@ -1245,7 +1241,12 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
               {/* Hangout Spots */}
               {hangoutSpots.map(spot => spot.coordinates && (
                 <Overlay key={'spot-'+spot.id} anchor={[spot.coordinates.latitude, spot.coordinates.longitude]} offset={[15, 30]}>
-                  <div className="relative group cursor-pointer" onClick={() => console.log('Clicked spot:', spot.name)}>
+                  <button
+                    type="button"
+                    aria-label={`Inspect ${spot.name} hotspot`}
+                    className="relative group cursor-pointer"
+                    onClick={() => setSelectedSpot(spot)}
+                  >
                      <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white border-2 border-white shadow-md">
                        <Users size={16} />
                      </div>
@@ -1253,7 +1254,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                        {spot.name}
                        <div className="text-[10px] text-blue-600 font-normal">🔥 {spot.activeCount} here</div>
                      </div>
-                  </div>
+                  </button>
                 </Overlay>
               ))}
 
@@ -1271,7 +1272,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                      }}
                   >
                      <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-white shadow-lg">
-                       <img src={match.photoUrl} alt={match.name} className="w-full h-full object-cover" />
+                       <SafeAvatar src={match.photoUrl} name={match.name} className="w-full h-full object-cover" />
                      </div>
                      <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 bg-white px-2 py-1 rounded shadow-lg text-xs font-bold text-slate-800 whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity flex items-center gap-1">
                        {match.name}, {match.age} 
@@ -1281,6 +1282,26 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                 </Overlay>
               ))}
             </PigeonMap>
+
+            {/* Selected Hotspot Drawer */}
+            {selectedSpot && (
+              <div className="absolute top-4 left-4 right-4 bg-white/95 backdrop-blur-md p-3.5 rounded-2xl shadow-xl border border-slate-200 flex items-center justify-between gap-3 z-20 animate-fade-in">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900 truncate">{selectedSpot.name}</p>
+                  <p className="text-[11px] text-slate-600 truncate">
+                    {selectedSpot.location} · {selectedSpot.activeCount} singles active
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSpot(null)}
+                  aria-label="Close hotspot details"
+                  className="min-w-[36px] min-h-[36px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
             
             {/* Map Legend */}
             <div className="absolute bottom-4 left-4 right-4 bg-white/90 backdrop-blur-sm p-3 rounded-2xl shadow-lg flex justify-start gap-4 text-xs font-medium border border-white">

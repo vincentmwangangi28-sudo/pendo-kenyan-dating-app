@@ -11,36 +11,43 @@ import {
   getUserNotifications,
   markUserNotificationsRead,
   savePushSubscription,
+  saveSafetyCheckin,
+  createUserReport,
+  listUserReports,
+  updateUserReportStatus,
+  createSupportTicket,
+  listSupportTickets,
+  updateSupportTicketStatus,
 } from "../src/db/ledger.ts";
-import type { AppNotification } from "../types.ts";
+import {
+  applyStrictCorsHeaders,
+  createRateLimiter,
+  parseAdultAge,
+  validateGeminiRequestBody,
+  validateReportPayload,
+  validateSafetyCheckinPayload,
+  validateSupportPayload,
+  VALID_REPORT_STATUSES,
+  VALID_SUPPORT_STATUSES,
+} from "../src/lib/backendSecurity.ts";
+import type { AppNotification, SupportTicket, UserReport } from "../types.ts";
 
 const app = express();
 app.use(vercelRewriteUrlMiddleware);
 
-// CORS setup for Vercel deployment and custom domain
+// Strict origin allowlist & security headers for Vercel deployment
 app.use((req, res, next) => {
-  const allowedOrigins = [
-    'https://www.pendo.website',
-    'https://pendo.website',
-    'https://pendo-kenyan-dating-app.vercel.app',
-    req.headers.origin || ''
-  ];
-  const origin = req.headers.origin;
-  if (origin && allowedOrigins.includes(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-  }
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, PATCH, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', 'X-Requested-With, Content-Type, Authorization');
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(200);
+  if (applyStrictCorsHeaders(req, res)) {
+    return;
   }
   next();
 });
 
 app.use(express.json({ limit: "10mb" }));
+
+const geminiRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 45, label: 'Gemini AI' });
+const moderationRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 15, label: 'Moderation & Support' });
 
 // Agentic Discovery & SEO Handlers (Fallback for serverless execution)
 app.get(["/llms.txt", "/api/llms.txt"], (req, res) => {
@@ -303,18 +310,21 @@ app.get("/api/health", (_req, res) => {
 });
 
 // Gemini Proxy Route
-app.post("/api/gemini/call", async (req, res) => {
+app.post("/api/gemini/call", geminiRateLimiter, async (req, res) => {
   try {
-    const { action, args = [] } = req.body;
-    if (!action || typeof (geminiServer as any)[action] !== "function") {
-      return res.status(400).json({ error: `Unknown action: ${action}` });
+    const check = validateGeminiRequestBody(req.body);
+    if ('error' in check) {
+      return res.status(check.status).json({ error: check.error });
     }
-
-    const result = await (geminiServer as any)[action](...args);
+    const fn = (geminiServer as Record<string, unknown>)[check.action];
+    if (typeof fn !== "function") {
+      return res.status(400).json({ error: `Unknown action: ${check.action}` });
+    }
+    const result = await fn(...check.args);
     res.json({ result });
   } catch (error: any) {
     console.error(`Error executing Gemini action ${req.body?.action}:`, error);
-    res.status(500).json({ error: error.message || "Internal server error" });
+    res.status(500).json({ error: "Unable to process AI request right now." });
   }
 });
 
@@ -338,11 +348,13 @@ app.get("/api/vibes/meetups", async (req, res) => {
 app.post("/api/vibes/rsvp", async (req, res) => {
   const { eventId, userId, userName, userAge, userTrustScore } = req.body || {};
   if (!eventId || !userId) return res.status(400).json({ error: "eventId and userId required." });
+  const ageCheck = parseAdultAge(userAge);
+  if ('error' in ageCheck) return res.status(ageCheck.status).json({ error: ageCheck.error });
   const result = await toggleVibeMeetupRsvp({
     eventId: String(eventId),
     userId: String(userId),
-    userName: String(userName || "Pendo Member"),
-    userAge: Number(userAge) || 18,
+    userName: String(userName || "Pendo Member").slice(0, 80),
+    userAge: ageCheck.age,
     userTrustScore: Number(userTrustScore) || 0,
   });
   if ('error' in result) return res.status(result.status).json({ error: result.error });
@@ -393,19 +405,74 @@ app.post("/api/notifications/subscribe", async (req, res) => {
 });
 
 // Live Date Safety Check-In Endpoint
-app.post("/api/safety/checkin", async (req, res) => {
+app.post("/api/safety/checkin", moderationRateLimiter, async (req, res) => {
   try {
-    const checkin = req.body || {};
+    const check = validateSafetyCheckinPayload(req.body);
+    if ('error' in check) {
+      return res.status(check.status).json({ error: check.error });
+    }
+    const saved = saveSafetyCheckin(check.checkin);
     return res.json({
       success: true,
-      checkinId: checkin.id || `chk_${Date.now()}`,
-      status: "ACTIVE",
+      checkinId: saved.id,
+      status: saved.status,
       message: "Live Date Safety Check-In registered with Pendo Ngao.",
       timestamp: new Date().toISOString(),
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || "Failed to register safety check-in" });
   }
+});
+
+// Safety Moderation Reports & Support Tickets
+app.post("/api/reports", moderationRateLimiter, (req, res) => {
+  const check = validateReportPayload(req.body);
+  if ('error' in check) {
+    return res.status(check.status).json({ error: check.error });
+  }
+  const report = createUserReport(check.report);
+  return res.status(201).json({ success: true, report });
+});
+
+app.get("/api/reports", requireVincentAdmin, (_req: AuthRequest, res) => {
+  return res.json({ reports: listUserReports() });
+});
+
+app.patch("/api/reports/:id", requireVincentAdmin, (req: AuthRequest, res) => {
+  const status = String(req.body?.status || '') as UserReport['status'];
+  if (!VALID_REPORT_STATUSES.has(status)) {
+    return res.status(400).json({ error: "Invalid report status." });
+  }
+  const updated = updateUserReportStatus(String(req.params.id), status);
+  if (!updated) {
+    return res.status(404).json({ error: "Report not found." });
+  }
+  return res.json({ success: true, report: updated });
+});
+
+app.post("/api/support", moderationRateLimiter, (req, res) => {
+  const check = validateSupportPayload(req.body);
+  if ('error' in check) {
+    return res.status(check.status).json({ error: check.error });
+  }
+  const ticket = createSupportTicket(check.ticket);
+  return res.status(201).json({ success: true, ticket });
+});
+
+app.get("/api/support", requireVincentAdmin, (_req: AuthRequest, res) => {
+  return res.json({ tickets: listSupportTickets() });
+});
+
+app.patch("/api/support/:id", requireVincentAdmin, (req: AuthRequest, res) => {
+  const status = String(req.body?.status || '') as SupportTicket['status'];
+  if (!VALID_SUPPORT_STATUSES.has(status)) {
+    return res.status(400).json({ error: "Invalid support ticket status." });
+  }
+  const updated = updateSupportTicketStatus(String(req.params.id), status);
+  if (!updated) {
+    return res.status(404).json({ error: "Support ticket not found." });
+  }
+  return res.json({ success: true, ticket: updated });
 });
 
 // IndexNow API Submission Endpoint for Ahrefs, Bing & Search Engines

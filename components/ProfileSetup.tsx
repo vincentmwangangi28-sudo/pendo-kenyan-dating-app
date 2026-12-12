@@ -5,11 +5,16 @@ import { enhanceBio, verifyPhotoGesture } from '../services/geminiService';
 import { safeGetMediaStream } from '../services/compat';
 import { GoogleAccountCard } from './GoogleAccountCard';
 import { KENYAN_VIBE_CIRCLES } from '../src/lib/seoRoutes';
-import { Sparkles, MapPin, Camera, Navigation, Mic, Square, Trash2, ShieldCheck, X, Loader2, CheckCircle2, RefreshCw, Info } from 'lucide-react';
+import { Sparkles, MapPin, Camera, Navigation, Mic, Square, Trash2, ShieldCheck, X, Loader2, CheckCircle2, RefreshCw, Info, Settings, LifeBuoy, AlertTriangle } from 'lucide-react';
+import { useToast } from './ui/ToastProvider';
+import { SafeAvatar } from './ui/SafeAvatar';
+import { validateAndCompressImage, blobToBoundedAudioDataUrl } from '../services/mediaUtils';
 
 interface ProfileSetupProps {
   initialProfile: UserProfile;
   onSave: (profile: UserProfile) => void;
+  onOpenSettings?: () => void;
+  onOpenLegal?: (tab: 'PRIVACY' | 'TERMS' | 'SAFETY' | 'SUPPORT') => void;
 }
 
 export const KENYAN_CITIES = [
@@ -62,12 +67,20 @@ const VERIFICATION_GESTURES = [
   { id: 'ok_sign', label: 'OK Sign 👌', icon: '👌' },
 ];
 
-export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSave }) => {
+export const ProfileSetup: React.FC<ProfileSetupProps> = ({
+  initialProfile,
+  onSave,
+  onOpenSettings,
+  onOpenLegal,
+}) => {
+  const toast = useToast();
   const [profile, setProfile] = useState<UserProfile>(() => ({
     ...initialProfile,
     interests: initialProfile?.interests || [],
     languages: initialProfile?.languages || []
   }));
+  const [ageAttested, setAgeAttested] = useState<boolean>(initialProfile?.ageAttested18Plus !== false);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [enhancementSuccess, setEnhancementSuccess] = useState(false);
   const [justPolished, setJustPolished] = useState(false);
@@ -81,7 +94,6 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
   const [audioUrl, setAudioUrl] = useState<string | null>(profile.voiceUrl || null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
-
 
   // Verification State
   const [showVerificationModal, setShowVerificationModal] = useState(false);
@@ -131,18 +143,17 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
     }
   };
 
-  const handlePhotoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
-    if (file) {
-      if (!file.type.startsWith('image/')) {
-        alert('Please upload an image file');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setProfile(prev => ({ ...prev, photoUrl: reader.result as string }));
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    try {
+      const { dataUrl } = await validateAndCompressImage(file);
+      setProfile((prev) => ({ ...prev, photoUrl: dataUrl }));
+      toast.success('Profile photo updated and compressed for fast Kenyan mobile loading.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not process selected photo.');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -176,7 +187,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
 
   const handleGetLocation = () => {
     if (!navigator.geolocation) {
-      alert("Geolocation is not supported by your browser");
+      toast.warning("Geolocation is not supported in this browser. Pick your Kenyan city above instead.");
       return;
     }
     setGettingLocation(true);
@@ -191,25 +202,24 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
         }));
         setUsingGps(true);
         setGettingLocation(false);
+        toast.success("Location updated for local Kenyan discovery.");
       },
       (error: any) => {
         console.error("Error getting location:", error);
-        
         let msg = "Unable to retrieve your location.";
-        if (error.code === 1) { // PERMISSION_DENIED
-            msg = "Location permission denied. Please allow location access in your browser settings.";
-        } else if (error.code === 2) { // POSITION_UNAVAILABLE
+        if (error.code === 1) {
+            msg = "Location permission denied. You can still match accurately by choosing your city above.";
+        } else if (error.code === 2) {
             msg = "Location information is unavailable. Ensure GPS is enabled.";
-        } else if (error.code === 3) { // TIMEOUT
+        } else if (error.code === 3) {
             msg = "Location request timed out. Please try again.";
         } else if (error.message) {
             msg = `Location error: ${error.message}`;
         }
-        
-        alert(msg);
+        toast.warning(msg);
         setGettingLocation(false);
       },
-      { enableHighAccuracy: false, timeout: 30000, maximumAge: Infinity }
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
     );
   };
 
@@ -246,20 +256,24 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
         }
       };
 
-      recorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const url = URL.createObjectURL(audioBlob);
-        setAudioUrl(url);
-        setProfile(prev => ({ ...prev, voiceUrl: url }));
-        // Stop all tracks
+      recorder.onstop = async () => {
         stream.getTracks().forEach(track => track.stop());
+        try {
+          const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+          const dataUrl = await blobToBoundedAudioDataUrl(audioBlob);
+          setAudioUrl(dataUrl);
+          setProfile(prev => ({ ...prev, voiceUrl: dataUrl }));
+          toast.success('Voice intro saved to your profile.');
+        } catch (err: any) {
+          toast.error(err?.message || 'Could not save voice recording. Try a shorter clip under 15s.');
+        }
       };
 
       recorder.start();
       setIsRecording(true);
     } catch (error) {
       console.error("Error accessing microphone:", error);
-      alert("Could not access microphone. Please check permissions.");
+      toast.warning("Microphone access is blocked or unavailable in this browser.");
     }
   };
 
@@ -285,15 +299,16 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
     try {
       const stream = await safeGetMediaStream({ video: { facingMode: 'user' } });
       if (!stream) {
-        throw new Error("Could not acquire video feed. Video channels are locked in sandboxed preview.");
+        throw new Error("Could not acquire video feed. Camera permissions are required.");
       }
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
     } catch (err) {
       console.error("Camera error:", err);
-      alert("Could not access camera for verification. Please check permissions.");
+      toast.warning("Camera permission is required for live selfie gesture verification.");
       setShowVerificationModal(false);
+      setVerificationStep('idle');
     }
   };
 
@@ -354,7 +369,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
         <div className="flex justify-center">
           <div className="relative group cursor-pointer" onClick={triggerFileInput}>
             <div className={`w-32 h-32 rounded-full overflow-hidden border-4 shadow-xl bg-slate-100 relative transition-colors duration-300 ${profile.isVerified ? 'border-blue-500 ring-4 ring-blue-100' : 'border-white'}`}>
-              <img src={profile.photoUrl} alt="Profile" className="w-full h-full object-cover" />
+              <SafeAvatar src={profile.photoUrl} alt={profile.name || 'Profile'} name={profile.name || 'Pendo'} className="w-full h-full object-cover" />
               <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                 <span className="text-white text-xs font-medium">Change</span>
               </div>
@@ -376,7 +391,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
             <input 
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               aria-label="Upload profile photo file"
               className="hidden"
               onChange={handlePhotoUpload}
@@ -425,16 +440,30 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
           </div>
 
           <div>
-            <label htmlFor="profile-age" className="block text-sm font-medium text-slate-700 mb-1">Age</label>
+            <label htmlFor="profile-age" className="block text-sm font-medium text-slate-700 mb-1">Age (Must be 18+)</label>
             <input 
               id="profile-age"
               type="number" 
               min={18}
-              max={80}
-              value={profile.age || ''}
-              onChange={(e) => setProfile({...profile, age: parseInt(e.target.value) || 18})}
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none"
+              max={99}
+              value={profile.age === 0 ? '' : profile.age}
+              onChange={(e) => {
+                setValidationError(null);
+                const raw = e.target.value;
+                const parsed = raw === '' ? 0 : parseInt(raw, 10);
+                setProfile({ ...profile, age: Number.isFinite(parsed) ? parsed : 0 });
+              }}
+              className={`w-full px-4 py-3 rounded-xl border outline-none ${
+                profile.age > 0 && profile.age < 18
+                  ? 'border-rose-500 bg-rose-50/40 focus:ring-1 focus:ring-rose-500'
+                  : 'border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500'
+              }`}
             />
+            {profile.age > 0 && profile.age < 18 && (
+              <p className="text-xs font-bold text-rose-600 mt-1" role="alert">
+                Pendo is strictly for adults aged 18 and older.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -791,9 +820,102 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ initialProfile, onSa
           <GoogleAccountCard />
         </div>
 
-        <Button onClick={() => onSave({ ...profile, ageVerified: (profile.age || 18) >= 18 })} className="w-full mt-4">
+        {/* Strict 18+ Adult Attestation & Terms */}
+        <label className="flex items-start gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={ageAttested}
+            onChange={(e) => {
+              setValidationError(null);
+              setAgeAttested(e.target.checked);
+            }}
+            className="mt-0.5 w-4 h-4 accent-rose-600 rounded shrink-0"
+          />
+          <span className="text-xs text-slate-700 leading-relaxed">
+            I confirm that I am at least <strong>18 years old</strong> and agree to Pendo&apos;s{' '}
+            {onOpenLegal ? (
+              <>
+                <button type="button" onClick={() => onOpenLegal('TERMS')} className="text-rose-600 font-bold underline cursor-pointer">
+                  Terms &amp; 18+ Rules
+                </button>{' '}
+                and{' '}
+                <button type="button" onClick={() => onOpenLegal('PRIVACY')} className="text-rose-600 font-bold underline cursor-pointer">
+                  Privacy Policy
+                </button>
+              </>
+            ) : (
+              'Terms & Privacy Policy'
+            )}
+            .
+          </span>
+        </label>
+
+        {validationError && (
+          <div role="alert" className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" aria-hidden="true" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        <Button
+          onClick={() => {
+            const cleanName = (profile.name || '').trim();
+            if (cleanName.length < 2) {
+              const msg = 'Please enter a display name of at least 2 characters.';
+              setValidationError(msg);
+              toast.error(msg);
+              return;
+            }
+            if (!Number.isFinite(profile.age) || profile.age < 18 || profile.age > 99) {
+              const msg = 'Pendo is strictly for verified adults aged 18 to 99.';
+              setValidationError(msg);
+              toast.error(msg);
+              return;
+            }
+            if (!ageAttested) {
+              const msg = 'Please confirm that you are 18+ and accept Pendo community terms.';
+              setValidationError(msg);
+              toast.error(msg);
+              return;
+            }
+            setValidationError(null);
+            onSave({
+              ...profile,
+              name: cleanName,
+              ageVerified: true,
+              ageAttested18Plus: true,
+              birthYear: new Date().getFullYear() - profile.age,
+            });
+          }}
+          className="w-full mt-2"
+        >
           Save & Start Matching
         </Button>
+
+        {(onOpenSettings || onOpenLegal) && (
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Settings size={14} aria-hidden="true" />
+                <span>Account &amp; Privacy Settings</span>
+              </button>
+            )}
+            {onOpenLegal && (
+              <button
+                type="button"
+                onClick={() => onOpenLegal('SUPPORT')}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+              >
+                <LifeBuoy size={14} aria-hidden="true" />
+                <span>Help &amp; Support</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Verification Modal */}

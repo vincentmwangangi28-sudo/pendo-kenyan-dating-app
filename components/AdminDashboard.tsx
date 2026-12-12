@@ -18,11 +18,22 @@ import {
   ArrowLeft,
   LogOut,
   AlertTriangle,
+  ShieldAlert,
+  LifeBuoy,
+  Ban,
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { auth, db } from '../services/firebase';
+import {
+  auth,
+  db,
+  fetchModerationQueueFromFirestore,
+  updateReportStatusInFirestore,
+  updateSupportTicketStatusInFirestore,
+} from '../services/firebase';
 import { safeStorage } from '../services/storage';
 import { ADMIN_DISPLAY_NAME, ADMIN_EMAIL, AuthLikeUser, isVincentAdminUser } from '../src/lib/adminAuth';
+import { useToast } from './ui/ToastProvider';
+import type { SupportTicket, UserReport } from '../types';
 import {
   CANONICAL_URLS,
   LEGACY_REDIRECT_MAP,
@@ -40,7 +51,7 @@ interface AdminDashboardProps {
   onSignOut: () => void;
 }
 
-type AdminTab = 'GOOGLE_SEO' | 'APP_STORES' | 'CHECKLIST';
+type AdminTab = 'GOOGLE_SEO' | 'APP_STORES' | 'CHECKLIST' | 'MODERATION';
 type StoreFeeFilter = 'ALL' | 'FREE' | 'PAID';
 
 interface SeoAuditCheck {
@@ -216,6 +227,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onSignOut,
 }) => {
   const isAuthorized = isVincentAdminUser(authUser);
+  const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('GOOGLE_SEO');
   const [storeFilter, setStoreFilter] = useState<StoreFeeFilter>('ALL');
@@ -238,6 +250,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [ahrefsLoading, setAhrefsLoading] = useState(false);
   const [ahrefsReport, setAhrefsReport] = useState<AhrefsReportResponse | null>(null);
   const [ahrefsError, setAhrefsError] = useState<string | null>(null);
+  const [moderationLoading, setModerationLoading] = useState(false);
+  const [reportsQueue, setReportsQueue] = useState<UserReport[]>([]);
+  const [ticketsQueue, setTicketsQueue] = useState<SupportTicket[]>([]);
 
   const sitemapXml = useMemo(() => generateSitemapXml(), []);
   const sitemapIndexXml = useMemo(() => generateSitemapIndexXml(), []);
@@ -440,6 +455,94 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setAhrefsError(err?.message || 'Unable to query Ahrefs Site Audit proxy.');
     } finally {
       setAhrefsLoading(false);
+    }
+  };
+
+  const loadModerationQueue = async () => {
+    setModerationLoading(true);
+    try {
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const [reportsRes, ticketsRes, fbData] = await Promise.all([
+        fetch('/api/reports', { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/support', { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetchModerationQueueFromFirestore().catch(() => ({ reports: [] as UserReport[], tickets: [] as SupportTicket[] })),
+      ]);
+
+      const mergedReportsMap = new Map<string, UserReport>();
+      for (const item of [...(fbData.reports || []), ...((reportsRes?.reports || []) as UserReport[])]) {
+        mergedReportsMap.set(item.id, item);
+      }
+      const mergedTicketsMap = new Map<string, SupportTicket>();
+      for (const item of [...(fbData.tickets || []), ...((ticketsRes?.tickets || []) as SupportTicket[])]) {
+        mergedTicketsMap.set(item.id, item);
+      }
+
+      setReportsQueue(Array.from(mergedReportsMap.values()).sort((a, b) => b.createdAt - a.createdAt));
+      setTicketsQueue(Array.from(mergedTicketsMap.values()).sort((a, b) => b.createdAt - a.createdAt));
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to load moderation queue.');
+    } finally {
+      setModerationLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isAuthorized && activeTab === 'MODERATION') {
+      loadModerationQueue();
+    }
+  }, [isAuthorized, activeTab]);
+
+  const handleModerationReportAction = async (
+    report: UserReport,
+    status: UserReport['status'],
+    suspendUser = false
+  ) => {
+    try {
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      await fetch(`/api/reports/${encodeURIComponent(report.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ status, suspendUser }),
+      }).catch(() => null);
+
+      await updateReportStatusInFirestore(
+        report.id,
+        status,
+        suspendUser ? report.targetUserId : undefined
+      ).catch(() => {});
+
+      setReportsQueue((prev) => prev.map((r) => (r.id === report.id ? { ...r, status } : r)));
+      toast.success(
+        suspendUser
+          ? `${report.targetUserName} suspended and report marked resolved.`
+          : `Report marked as ${status.toLowerCase()}.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not update report status.');
+    }
+  };
+
+  const handleSupportTicketAction = async (ticket: SupportTicket, status: SupportTicket['status']) => {
+    try {
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      await fetch(`/api/support/${encodeURIComponent(ticket.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ status }),
+      }).catch(() => null);
+
+      await updateSupportTicketStatusInFirestore(ticket.id, status).catch(() => {});
+      setTicketsQueue((prev) => prev.map((t) => (t.id === ticket.id ? { ...t, status } : t)));
+      toast.success(`Ticket updated to ${status.toLowerCase()}.`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not update support ticket.');
     }
   };
 
@@ -756,6 +859,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <CheckCircle2 size={15} />
               <span>Submission Checklist</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('MODERATION')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs font-extrabold flex items-center gap-2 border cursor-pointer transition-colors ${
+                activeTab === 'MODERATION'
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              <ShieldAlert size={15} />
+              <span>Safety &amp; Support Queue</span>
             </button>
           </div>
 
@@ -1498,6 +1613,167 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   placeholder="Track build numbers, review status, or SHA-256 fingerprint notes..."
                   className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-slate-400"
                 />
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 4: SAFETY REPORTS & SUPPORT QUEUE */}
+        {activeTab === 'MODERATION' && (
+          <section className="space-y-6">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <ShieldAlert size={16} className="text-rose-600" />
+                  Safety Reports &amp; Member Support Queue
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Review abuse reports, suspected underage accounts, and user support requests.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadModerationQueue}
+                disabled={moderationLoading}
+                className="min-h-[40px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={moderationLoading ? 'animate-spin' : ''} />
+                <span>{moderationLoading ? 'Refreshing...' : 'Refresh Queue'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Safety Reports Column */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center justify-between">
+                  <span>Safety Reports ({reportsQueue.length})</span>
+                  <span className="text-[11px] font-mono text-rose-600">
+                    {reportsQueue.filter((r) => r.status === 'OPEN').length} Open
+                  </span>
+                </h3>
+                {reportsQueue.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                    No safety reports in the queue right now.
+                  </p>
+                ) : (
+                  <div className="space-y-3 max-h-[480px] overflow-y-auto pr-1">
+                    {reportsQueue.map((report) => (
+                      <div key={report.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2 bg-slate-50/70">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {report.targetUserName} · {report.reason.replace(/_/g, ' ')}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                              report.status === 'OPEN'
+                                ? 'bg-rose-100 text-rose-800'
+                                : report.status === 'RESOLVED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {report.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          Reported by <strong>{report.reporterName}</strong> · {new Date(report.createdAt).toLocaleString()}
+                        </p>
+                        {report.details && (
+                          <p className="text-xs text-slate-800 bg-white border border-slate-200 rounded-lg p-2.5">
+                            {report.details}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleModerationReportAction(report, 'RESOLVED', false)}
+                            className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Mark Resolved
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleModerationReportAction(report, 'DISMISSED', false)}
+                            className="min-h-[34px] px-3 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-bold cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleModerationReportAction(report, 'RESOLVED', true)}
+                            className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Ban size={12} />
+                            <span>Suspend Profile</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Support Tickets Column */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <LifeBuoy size={13} className="text-indigo-600" />
+                    Support Tickets ({ticketsQueue.length})
+                  </span>
+                  <span className="text-[11px] font-mono text-indigo-600">
+                    {ticketsQueue.filter((t) => t.status !== 'RESOLVED').length} Active
+                  </span>
+                </h3>
+                {ticketsQueue.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                    No open support tickets at the moment.
+                  </p>
+                ) : (
+                  <div className="space-y-3 max-h-[480px] overflow-y-auto pr-1">
+                    {ticketsQueue.map((ticket) => (
+                      <div key={ticket.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2 bg-slate-50/70">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            [{ticket.category}] {ticket.subject}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                              ticket.status === 'OPEN'
+                                ? 'bg-amber-100 text-amber-800'
+                                : ticket.status === 'IN_PROGRESS'
+                                ? 'bg-indigo-100 text-indigo-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {ticket.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          From <strong>{ticket.email}</strong> · {new Date(ticket.createdAt).toLocaleString()}
+                        </p>
+                        <p className="text-xs text-slate-800 bg-white border border-slate-200 rounded-lg p-2.5 whitespace-pre-wrap">
+                          {ticket.message}
+                        </p>
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSupportTicketAction(ticket, 'IN_PROGRESS')}
+                            className="min-h-[34px] px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            In Progress
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSupportTicketAction(ticket, 'RESOLVED')}
+                            className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Resolve
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </section>

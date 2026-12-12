@@ -1,12 +1,14 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
     match /{document=**} {
       allow read, write: if false;
     }
 
+    // Pillar 3: Hardened Global Helpers
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
@@ -18,20 +20,117 @@ service cloud.firestore {
     }
 
     function isValidUserProfile(data) {
-      return data.name is string && data.name.size() >= 1 && data.name.size() <= 128 &&
+      return data.keys().hasAll(['name', 'age', 'location', 'bio']) &&
+             data.keys().hasOnly([
+               'uid', 'name', 'age', 'ageVerified', 'ageAttested18Plus',
+               'location', 'neighborhood', 'zodiacSign', 'bio',
+               'interests', 'languages', 'gender', 'lookingFor',
+               'photoUrl', 'voiceUrl', 'boostExpiresAt',
+               'isVerified', 'verificationMethod', 'trustScore', 'subscriptionTier',
+               'vibeCircle', 'recommendedVibeCircle', 'vibeQuizCompleted',
+               'dataSaverEnabled', 'isDiscoverable', 'locationPrivacyMode',
+               'notificationsEnabled', 'accountStatus', 'blockedUserIds',
+               'suspended', 'giftsSent', 'giftsReceived', 'coordinates'
+             ]) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
              data.age is number && data.age >= 18 && data.age <= 99 &&
-             data.location is string && data.location.size() <= 128 &&
+             data.location is string && data.location.size() >= 1 && data.location.size() <= 64 &&
              data.bio is string && data.bio.size() <= 2000 &&
+             (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
              (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 128)) &&
+             (!('zodiacSign' in data) || (data.zodiacSign is string && data.zodiacSign.size() <= 32)) &&
+             (!('interests' in data) || (data.interests is list && data.interests.size() <= 25 && (data.interests.size() == 0 || data.interests[0] is string))) &&
+             (!('languages' in data) || (data.languages is list && data.languages.size() <= 15 && (data.languages.size() == 0 || data.languages[0] is string))) &&
+             (!('gender' in data) || (data.gender is string && data.gender.size() <= 32)) &&
+             (!('lookingFor' in data) || (data.lookingFor is string && data.lookingFor.size() <= 32)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 200000)) &&
+             (!('voiceUrl' in data) || (data.voiceUrl is string && data.voiceUrl.size() <= 450000)) &&
+             (!('boostExpiresAt' in data) || data.boostExpiresAt is number) &&
+             (!('isVerified' in data) || data.isVerified is bool) &&
+             (!('verificationMethod' in data) || (data.verificationMethod is string && data.verificationMethod.size() <= 32)) &&
+             (!('trustScore' in data) || (data.trustScore is number && data.trustScore >= 0 && data.trustScore <= 100)) &&
+             (!('subscriptionTier' in data) || data.subscriptionTier == 'FREE') &&
              (!('vibeCircle' in data) || (data.vibeCircle is string && data.vibeCircle.size() <= 64)) &&
              (!('recommendedVibeCircle' in data) || (data.recommendedVibeCircle is string && data.recommendedVibeCircle.size() <= 64)) &&
              (!('vibeQuizCompleted' in data) || data.vibeQuizCompleted is bool) &&
-             (!('ageVerified' in data) || data.ageVerified is bool) &&
-             (!('dataSaverEnabled' in data) || data.dataSaverEnabled is bool);
+             (!('ageVerified' in data) || data.ageVerified == true) &&
+             (!('ageAttested18Plus' in data) || data.ageAttested18Plus is bool) &&
+             (!('dataSaverEnabled' in data) || data.dataSaverEnabled is bool) &&
+             (!('isDiscoverable' in data) || data.isDiscoverable is bool) &&
+             (!('locationPrivacyMode' in data) || data.locationPrivacyMode in ['CITY_ONLY', 'PRECISE']) &&
+             (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+             (!('accountStatus' in data) || data.accountStatus in ['ACTIVE', 'DEACTIVATED']) &&
+             (!('blockedUserIds' in data) || (data.blockedUserIds is list && data.blockedUserIds.size() <= 100 && (data.blockedUserIds.size() == 0 || data.blockedUserIds[0] is string))) &&
+             (!('suspended' in data) || data.suspended is bool) &&
+             (!('giftsSent' in data) || (data.giftsSent is number && data.giftsSent >= 0)) &&
+             (!('giftsReceived' in data) || (data.giftsReceived is number && data.giftsReceived >= 0)) &&
+             (!('coordinates' in data) || (
+               data.coordinates is map &&
+               data.coordinates.keys().hasAll(['latitude', 'longitude']) &&
+               data.coordinates.keys().hasOnly(['latitude', 'longitude']) &&
+               data.coordinates.latitude is number &&
+               data.coordinates.longitude is number
+             ));
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'updatedAt']) &&
+             data.keys().hasOnly(['uid', 'email', 'birthYear', 'updatedAt']) &&
+             data.uid == userId &&
+             data.uid == request.auth.uid &&
+             data.updatedAt == request.time &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('birthYear' in data) || (data.birthYear is number && data.birthYear >= 1920 && data.birthYear <= 2010));
+    }
+
+    function isValidBlock(data, blockId) {
+      return data.keys().hasAll(['id', 'blockerId', 'blockedUserId', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'blockerId', 'blockedUserId', 'blockedUserName', 'createdAt']) &&
+             data.id == blockId &&
+             data.blockerId == request.auth.uid &&
+             data.blockedUserId is string && data.blockedUserId.size() >= 1 && data.blockedUserId.size() <= 128 &&
+             data.createdAt == request.time &&
+             (!('blockedUserName' in data) || (data.blockedUserName is string && data.blockedUserName.size() <= 80));
+    }
+
+    function isValidReportCreate(data, reportId) {
+      return data.keys().hasAll(['id', 'reporterId', 'targetUserId', 'targetUserName', 'reason', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'reporterId', 'reporterName', 'targetUserId', 'targetUserName', 'reason', 'details', 'status', 'createdAt']) &&
+             data.id == reportId &&
+             data.reporterId == request.auth.uid &&
+             data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128 &&
+             data.targetUserName is string && data.targetUserName.size() >= 1 && data.targetUserName.size() <= 80 &&
+             data.reason in ['HARASSMENT', 'FAKE_PROFILE', 'UNDERAGE_SUSPECTED', 'SCAM_OR_SOLICITATION', 'INAPPROPRIATE_CONTENT', 'OTHER'] &&
+             data.status == 'OPEN' &&
+             data.createdAt == request.time &&
+             (!('reporterName' in data) || (data.reporterName is string && data.reporterName.size() <= 80)) &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 800));
+    }
+
+    function isValidReportUpdate(data) {
+      return data.status in ['OPEN', 'RESOLVED', 'DISMISSED'];
+    }
+
+    function isValidSupportTicketCreate(data, ticketId) {
+      return data.keys().hasAll(['id', 'userId', 'email', 'category', 'subject', 'message', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'userId', 'email', 'category', 'subject', 'message', 'status', 'createdAt']) &&
+             data.id == ticketId &&
+             data.userId == request.auth.uid &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.category in ['ACCOUNT', 'SAFETY', 'VERIFICATION', 'BUG', 'FEEDBACK'] &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1500 &&
+             data.status == 'OPEN' &&
+             data.createdAt == request.time;
+    }
+
+    function isValidSupportTicketUpdate(data) {
+      return data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED'];
     }
 
     function isValidChatSession(data) {
       return data.keys().hasAll(['participants', 'matchName', 'isGroup']) &&
+             data.keys().hasOnly(['participants', 'matchName', 'isGroup', 'isVenue', 'matchPhoto', 'lastMessage', 'updaterId', 'updatedAt']) &&
              data.participants is list && data.participants.size() > 0 && data.participants.size() <= 100 &&
              data.participants[0] is string && data.participants[0].size() <= 128 &&
              data.matchName is string && data.matchName.size() <= 100 &&
@@ -45,20 +144,61 @@ service cloud.firestore {
 
     function isValidChatMessage(data) {
       return data.keys().hasAll(['senderId', 'text', 'timestamp']) &&
+             data.keys().hasOnly(['senderId', 'text', 'timestamp', 'senderName', 'imageUrl', 'audioUrl', 'status', 'isSystem', 'translation', 'reactions', 'userReaction']) &&
              data.senderId == request.auth.uid &&
              data.text is string && data.text.size() <= 2000 &&
              data.timestamp == request.time &&
              (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 100)) &&
-             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 2000)) &&
-             (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 2000)) &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 200000)) &&
+             (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 450000)) &&
              (!('status' in data) || (data.status is string && data.status.size() <= 20)) &&
              (!('isSystem' in data) || data.isSystem is bool) &&
              (!('translation' in data) || (data.translation is string && data.translation.size() <= 2000)) &&
-             (!('reactions' in data) || data.reactions is map);
+             (!('reactions' in data) || data.reactions is map) &&
+             (!('userReaction' in data) || (data.userReaction is string && data.userReaction.size() <= 16));
+    }
+
+    function isValidVoiceRoom(data) {
+      return data.keys().hasAll(['name', 'creatorId', 'creatorName', 'createdAt', 'expiresAt', 'participants']) &&
+             data.keys().hasOnly(['name', 'creatorId', 'creatorName', 'createdAt', 'expiresAt', 'participants']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.creatorId is string && data.creatorId.size() <= 128 &&
+             data.creatorName is string && data.creatorName.size() <= 100 &&
+             data.createdAt is number &&
+             data.expiresAt is number &&
+             data.participants is list && data.participants.size() <= 10;
+    }
+
+    function isValidSwipe(data) {
+      return data.keys().hasAll(['userId', 'targetId', 'action', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'targetId', 'targetName', 'action', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.action in ['LIKE', 'PASS'] &&
+             data.createdAt is number &&
+             (!('targetName' in data) || (data.targetName is string && data.targetName.size() <= 80));
+    }
+
+    function isValidSafetyCheckin(data, checkinId) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'matchName', 'venueName', 'city', 'emergencyContactName', 'emergencyContactPhone', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'userId', 'userName', 'matchId', 'matchName', 'venueName', 'city', 'emergencyContactName', 'emergencyContactPhone', 'status', 'createdAt', 'checkInBy']) &&
+             data.id == checkinId &&
+             data.userId == request.auth.uid &&
+             data.userName is string && data.userName.size() <= 128 &&
+             data.matchName is string && data.matchName.size() <= 128 &&
+             data.venueName is string && data.venueName.size() <= 200 &&
+             data.city is string && data.city.size() <= 64 &&
+             data.emergencyContactName is string && data.emergencyContactName.size() <= 128 &&
+             data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 32 &&
+             data.status in ['ACTIVE', 'SAFE', 'SAFE_COMPLETED', 'ALERT', 'ALERT_TRIGGERED'] &&
+             data.createdAt is number &&
+             (!('matchId' in data) || (data.matchId is string && data.matchId.size() <= 128)) &&
+             (!('checkInBy' in data) || data.checkInBy is number);
     }
 
     function isValidVibeRsvp(data, eventId, userId) {
       return data.keys().hasAll(['eventId', 'userId', 'userName', 'vibeCircle', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['eventId', 'userId', 'userName', 'vibeCircle', 'status', 'createdAt']) &&
              data.eventId == eventId &&
              data.userId == userId &&
              data.userId == request.auth.uid &&
@@ -70,6 +210,7 @@ service cloud.firestore {
 
     function isValidNotificationItem(data, itemId, userId) {
       return data.keys().hasAll(['id', 'userId', 'type', 'title', 'body', 'read', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'userId', 'type', 'title', 'body', 'read', 'targetView', 'targetId', 'createdAt']) &&
              data.id == itemId &&
              data.userId == userId &&
              data.userId == request.auth.uid &&
@@ -77,7 +218,9 @@ service cloud.firestore {
              data.title is string && data.title.size() <= 160 &&
              data.body is string && data.body.size() <= 500 &&
              data.read is bool &&
-             data.createdAt is number;
+             data.createdAt is number &&
+             (!('targetView' in data) || (data.targetView is string && data.targetView.size() <= 32)) &&
+             (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128));
     }
 
     function isValidAdminSettings(data) {
@@ -91,18 +234,82 @@ service cloud.firestore {
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000));
     }
 
+    // Connectivity Health Check
     match /test/connection {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn();
     }
 
+    // Public Discovery User Profiles (No PII fields stored here)
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && isValidUserProfile(incoming());
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && (isVincentAdmin() || (existing().age is number && existing().age >= 18));
+
+      allow create: if isSignedIn() && isValidId(userId) && userId == request.auth.uid &&
+        isValidUserProfile(incoming()) &&
+        !('suspended' in incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) && (
+        isVincentAdmin() ||
+        (
+          userId == request.auth.uid &&
+          (!('suspended' in incoming()) || ('suspended' in existing() && incoming().suspended == existing().suspended)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'uid', 'name', 'age', 'ageVerified', 'ageAttested18Plus',
+            'location', 'neighborhood', 'zodiacSign', 'bio',
+            'interests', 'languages', 'gender', 'lookingFor',
+            'photoUrl', 'voiceUrl', 'boostExpiresAt',
+            'isVerified', 'verificationMethod', 'trustScore', 'subscriptionTier',
+            'vibeCircle', 'recommendedVibeCircle', 'vibeQuizCompleted',
+            'dataSaverEnabled', 'isDiscoverable', 'locationPrivacyMode',
+            'notificationsEnabled', 'accountStatus', 'blockedUserIds',
+            'giftsSent', 'giftsReceived', 'coordinates'
+          ])
+        )
+      );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isVincentAdmin());
+
+      // Strict PII Isolation Subcollection (email, birthYear)
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && (userId == request.auth.uid || isVincentAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isVincentAdmin()) && existing().uid == userId;
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(docId) && userId == request.auth.uid && isValidPrivateInfo(incoming(), userId);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(docId) && (userId == request.auth.uid || isVincentAdmin());
+      }
     }
 
+    // User Block Ledger
+    match /blocks/{blockId} {
+      allow get: if isSignedIn() && isValidId(blockId) && (existing().blockerId == request.auth.uid || isVincentAdmin());
+      allow list: if isSignedIn() && (existing().blockerId == request.auth.uid || isVincentAdmin());
+      allow create, update: if isSignedIn() && isValidId(blockId) && isValidBlock(incoming(), blockId);
+      allow delete: if isSignedIn() && isValidId(blockId) && (existing().blockerId == request.auth.uid || isVincentAdmin());
+    }
+
+    // Community Safety Abuse Reports (Write once by reporter, moderated by Admin)
+    match /reports/{reportId} {
+      allow get: if isVincentAdmin() && isValidId(reportId);
+      allow list: if isVincentAdmin();
+      allow create: if isSignedIn() && isValidId(reportId) && isValidReportCreate(incoming(), reportId);
+      allow update: if isVincentAdmin() && isValidId(reportId) && isValidReportUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isVincentAdmin() && isValidId(reportId);
+    }
+
+    // Help & Support Tickets
+    match /supportTickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (existing().userId == request.auth.uid || isVincentAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isVincentAdmin());
+      allow create: if isSignedIn() && isValidId(ticketId) && isValidSupportTicketCreate(incoming(), ticketId);
+      allow update: if isVincentAdmin() && isValidId(ticketId) && isValidSupportTicketUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isVincentAdmin() && isValidId(ticketId);
+    }
+
+    // Participant-Scoped Chats
     match /chatSessions/{sessionId} {
-      allow read: if isSignedIn() && isValidId(sessionId) && request.auth.uid in resource.data.participants;
-      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow get: if isSignedIn() && isValidId(sessionId) && request.auth.uid in existing().participants;
+      allow list: if isSignedIn() && request.auth.uid in existing().participants;
 
       allow create: if isSignedIn() && isValidId(sessionId) && isValidChatSession(incoming()) && request.auth.uid in incoming().participants;
 
@@ -111,76 +318,74 @@ service cloud.firestore {
           (incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updaterId', 'updatedAt'])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['participants']))
         );
-    }
 
-    match /chatSessions/{sessionId}/messages/{messageId} {
-      function isSessionMember() {
-        return request.auth.uid in get(/databases/$(database)/documents/chatSessions/$(sessionId)).data.participants;
+      match /messages/{messageId} {
+        function isSessionMember() {
+          return request.auth.uid in get(/databases/$(database)/documents/chatSessions/$(sessionId)).data.participants;
+        }
+
+        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember();
+        allow list: if isSignedIn() && isValidId(sessionId) && isSessionMember();
+
+        allow create: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember() && isValidChatMessage(incoming());
+
+        allow update: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember() && isValidChatMessage(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'translation', 'status', 'userReaction']) &&
+          incoming().senderId == existing().senderId &&
+          incoming().text == existing().text &&
+          incoming().timestamp == existing().timestamp;
+
+        allow delete: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember() && existing().senderId == request.auth.uid;
       }
-
-      allow get: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember();
-      allow list: if isSignedIn() && isValidId(sessionId) && isSessionMember();
-
-      allow create: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember() && isValidChatMessage(incoming());
-
-      allow update: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember() && isValidChatMessage(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'translation', 'status']) &&
-        incoming().senderId == existing().senderId &&
-        incoming().text == existing().text &&
-        incoming().timestamp == existing().timestamp;
-
-      allow delete: if isSignedIn() && isValidId(sessionId) && isValidId(messageId) && isSessionMember() && existing().senderId == request.auth.uid;
     }
 
+    // Ephemeral Voice Lounges
     match /voiceRooms/{roomId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(roomId) && incoming().creatorId == request.auth.uid && incoming().name is string && incoming().name.size() <= 100 && incoming().participants is list && incoming().participants.size() <= 10;
-      allow update: if isSignedIn() && isValidId(roomId) && incoming().participants is list && incoming().participants.size() <= 10;
-      allow delete: if isSignedIn() && isValidId(roomId) && resource.data.creatorId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn() && existing().expiresAt is number;
+      allow create: if isSignedIn() && isValidId(roomId) && isValidVoiceRoom(incoming()) && incoming().creatorId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(roomId) && isValidVoiceRoom(incoming()) &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['participants']);
+      allow delete: if isSignedIn() && isValidId(roomId) && (existing().creatorId == request.auth.uid || isVincentAdmin());
     }
 
+    // Directional Swipes
     match /swipes/{swipeId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create, update: if isSignedIn() && isValidId(swipeId) &&
-        incoming().userId == request.auth.uid &&
-        incoming().targetId is string && incoming().targetId.size() <= 128 &&
-        incoming().action in ['LIKE', 'PASS'] &&
-        incoming().createdAt is number;
+      allow get: if isSignedIn() && isValidId(swipeId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create, update: if isSignedIn() && isValidId(swipeId) && isValidSwipe(incoming());
     }
 
+    // Date Safety Check-Ins
     match /safetyCheckins/{checkinId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create, update: if isSignedIn() && isValidId(checkinId) &&
-        incoming().userId == request.auth.uid &&
-        incoming().userName is string && incoming().userName.size() <= 128 &&
-        incoming().matchName is string && incoming().matchName.size() <= 128 &&
-        incoming().venueName is string && incoming().venueName.size() <= 200 &&
-        incoming().city is string && incoming().city.size() <= 64 &&
-        incoming().emergencyContactName is string && incoming().emergencyContactName.size() <= 128 &&
-        incoming().emergencyContactPhone is string && incoming().emergencyContactPhone.size() <= 32 &&
-        incoming().status in ['ACTIVE', 'SAFE', 'SAFE_COMPLETED', 'ALERT', 'ALERT_TRIGGERED'] &&
-        incoming().createdAt is number;
+      allow get: if isSignedIn() && isValidId(checkinId) && (existing().userId == request.auth.uid || isVincentAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isVincentAdmin());
+      allow create, update: if isSignedIn() && isValidId(checkinId) && isValidSafetyCheckin(incoming(), checkinId);
     }
 
+    // Kenyan Vibe Circle Meetup RSVPs
     match /vibeMeetups/{eventId}/rsvps/{userId} {
-      allow get: if isSignedIn() && isValidId(eventId) && isValidId(userId) && (userId == request.auth.uid || resource.data.userId == request.auth.uid);
-      allow list: if isSignedIn() && isValidId(eventId) && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(eventId) && isValidId(userId) && (userId == request.auth.uid || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
       allow create, update: if isSignedIn() && isValidId(eventId) && isValidId(userId) && isValidVibeRsvp(incoming(), eventId, userId);
       allow delete: if isSignedIn() && isValidId(eventId) && isValidId(userId) && userId == request.auth.uid;
     }
 
+    // Private User Notifications
     match /notifications/{userId}/items/{itemId} {
       allow get: if isSignedIn() && isValidId(userId) && isValidId(itemId) && userId == request.auth.uid;
-      allow list: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && existing().userId == request.auth.uid;
       allow create: if isSignedIn() && isValidId(userId) && isValidId(itemId) && isValidNotificationItem(incoming(), itemId, userId);
       allow update: if isSignedIn() && isValidId(userId) && isValidId(itemId) && userId == request.auth.uid && isValidNotificationItem(incoming(), itemId, userId) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['read']);
       allow delete: if isSignedIn() && isValidId(userId) && isValidId(itemId) && userId == request.auth.uid;
     }
 
+    // Vincent Owner Admin Launch State
     match /adminSettings/{docId} {
       allow get: if isVincentAdmin() && isValidId(docId);
-      allow list: if isVincentAdmin() && resource.data.ownerEmail == 'vincentmwangangi28@gmail.com';
+      allow list: if isVincentAdmin() && existing().ownerEmail == 'vincentmwangangi28@gmail.com';
       allow create, update: if isVincentAdmin() && isValidId(docId) && isValidAdminSettings(incoming());
       allow delete: if isVincentAdmin() && isValidId(docId);
     }

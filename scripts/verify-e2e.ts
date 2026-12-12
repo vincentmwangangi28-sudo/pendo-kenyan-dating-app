@@ -455,8 +455,102 @@ async function runLiveServerE2E() {
     });
     assert.equal(subRes.status, 200);
 
+    // Security & Safety Hardening checks (18+ missing/underage age, Gemini allowlist, CORS, Safety Check-In, Reports & Support)
+    const missingAgeRsvp = await fetch(`${BASE_URL}/api/vibes/rsvp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: 'evt_kilimani_brunch',
+        userId: 'e2e_user_2',
+        userName: 'Tester',
+        userTrustScore: 95,
+      }),
+    });
+    assert.equal(missingAgeRsvp.status, 403, 'Missing userAge on /api/vibes/rsvp must be rejected with 403');
+
+    const minorAgeRsvp = await fetch(`${BASE_URL}/api/vibes/rsvp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: 'evt_kilimani_brunch',
+        userId: 'e2e_user_2',
+        userName: 'Minor',
+        userAge: 16,
+        userTrustScore: 95,
+      }),
+    });
+    assert.equal(minorAgeRsvp.status, 403, 'Underage (<18) RSVP must be rejected with 403');
+
+    const invalidGeminiRes = await fetch(`${BASE_URL}/api/gemini/call`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'constructor', args: [] }),
+    });
+    assert.equal(invalidGeminiRes.status, 400, 'Disallowed Gemini action must return 400');
+
+    const evilCorsPreflight = await fetch(`${BASE_URL}/api/health`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    assert.equal(evilCorsPreflight.status, 403, 'Untrusted Origin CORS preflight must be blocked with 403');
+    assert.equal(evilCorsPreflight.headers.get('access-control-allow-origin'), null);
+
+    const invalidCheckinRes = await fetch(`${BASE_URL}/api/safety/checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(invalidCheckinRes.status, 400, 'Empty safety check-in payload must return 400');
+
+    const validCheckinRes = await fetch(`${BASE_URL}/api/safety/checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'e2e_user_1',
+        venueName: 'Alchemist Bar, Westlands',
+        emergencyContactName: 'Wanjiku',
+        emergencyContactPhone: '+254712345678',
+      }),
+    });
+    assert.equal(validCheckinRes.status, 200);
+
+    const reportRes = await fetch(`${BASE_URL}/api/reports`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reporterId: 'e2e_user_1',
+        reporterName: 'Tester',
+        targetUserId: 'sample_1',
+        targetUserName: 'Sample',
+        reason: 'FAKE_PROFILE',
+        details: 'E2E moderation validation check.',
+      }),
+    });
+    assert.equal(reportRes.status, 201);
+
+    const unauthReportsGet = await fetch(`${BASE_URL}/api/reports`);
+    assert.equal(unauthReportsGet.status, 401, 'GET /api/reports must require verified admin auth');
+
+    const supportRes = await fetch(`${BASE_URL}/api/support`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'e2e_user_1',
+        email: 'member@pendo.website',
+        category: 'SAFETY',
+        subject: 'Safety check question',
+        message: 'Testing support ticket intake validation on Pendo.',
+      }),
+    });
+    assert.equal(supportRes.status, 201);
+    const supportJson = (await supportRes.json()) as any;
+    assert.ok(supportJson.ticket?.id);
+
+    const unauthSupportGet = await fetch(`${BASE_URL}/api/support`);
+    assert.equal(unauthSupportGet.status, 401, 'GET /api/support must require verified admin auth');
+
     ws.close();
-    console.log('   ✓ Production SSR, WebSocket /ws/events, Free Meetups, and Notification E2E passed!');
+    console.log('   ✓ Production SSR, WebSocket /ws/events, Security Hardening, Free Meetups, and Moderation E2E passed!');
   } finally {
     serverProc.kill('SIGKILL');
     if (stderr.trim()) {

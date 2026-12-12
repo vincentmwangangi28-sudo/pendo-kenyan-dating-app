@@ -7,7 +7,9 @@ import {
   onSnapshot, 
   deleteDoc, 
   getDocs,
-  getDoc
+  getDoc,
+  query,
+  limit
 } from 'firebase/firestore';
 import { 
   Mic, 
@@ -31,8 +33,10 @@ import {
   Sparkle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { db, auth, handleFirestoreError, OperationType } from '../services/firebase';
+import { db, auth } from '../services/firebase';
 import { generateVoiceCoachResponse, generateSpeech } from '../services/geminiService';
+import { decodeGeminiSpeechToAudioBuffer } from '../services/mediaUtils';
+import { useToast } from './ui/ToastProvider';
 import { ChatSession } from '../types';
 
 interface Participant {
@@ -103,6 +107,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
   onShareLinkInChat, 
   onBackToMain 
 }) => {
+  const toast = useToast();
   const [rooms, setRooms] = useState<VoiceRoom[]>(DEFAULT_CURATED_ROOMS);
   const [activeRoom, setActiveRoom] = useState<VoiceRoom | null>(null);
   const [loadingRooms, setLoadingRooms] = useState(false);
@@ -110,6 +115,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
   const [roomNameInput, setRoomNameInput] = useState('');
   const [isMuted, setIsMuted] = useState(false);
   const [micVolume, setMicVolume] = useState(0);
+  const [micBlocked, setMicBlocked] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareSuccessMsg, setShareSuccessMsg] = useState<string | null>(null);
@@ -136,10 +142,15 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
   // Subscribes to active rooms list
   useEffect(() => {
     isMounted.current = true;
+    if (!auth.currentUser || auth.currentUser.isAnonymous) {
+      setRooms(DEFAULT_CURATED_ROOMS);
+      setLoadingRooms(false);
+      return;
+    }
 
     try {
-      const roomsCollection = collection(db, 'voiceRooms');
-      const unsubscribe = onSnapshot(roomsCollection, (snapshot) => {
+      const roomsQuery = query(collection(db, 'voiceRooms'), limit(25));
+      const unsubscribe = onSnapshot(roomsQuery, (snapshot) => {
         if (!isMounted.current) return;
         const fetchedRooms: VoiceRoom[] = [];
         const now = Date.now();
@@ -189,7 +200,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
       if (!snapshot.exists()) {
         // Room was deleted by host
         if (activeRoom.creatorId !== auth.currentUser?.uid) {
-          alert("The host has ended this Voice Lounge session.");
+          toast.info("The host has ended this Voice Lounge session.");
         }
         leaveRoomLocally();
         return;
@@ -375,26 +386,14 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
         rafRef.current = requestAnimationFrame(updateVolume);
       };
 
+      setMicBlocked(false);
       rafRef.current = requestAnimationFrame(updateVolume);
     } catch (err) {
-      console.warn("Microphone hardware access blocked. Reverting to sandbox audio simulation.", err);
-      // Run fallback simulated volume loop when unmuted
-      let step = 0;
-      const runSimulatedVolume = () => {
-        if (!isMounted.current) return;
-        if (!isMuted && activeRoom) {
-          // occasional natural waves
-          step += 0.1;
-          const simulatedVol = Math.max(0, Math.round(Math.sin(step) * 20 + Math.random() * 15));
-          setMicVolume(simulatedVol);
-          updateSpeakingStateInFirestore(simulatedVol > 12);
-        } else {
-          setMicVolume(0);
-          updateSpeakingStateInFirestore(false);
-        }
-        rafRef.current = requestAnimationFrame(runSimulatedVolume);
-      };
-      rafRef.current = requestAnimationFrame(runSimulatedVolume);
+      console.warn("Microphone hardware access blocked:", err);
+      setMicBlocked(true);
+      setMicVolume(0);
+      setIsMuted(true);
+      updateSpeakingStateInFirestore(false);
     }
   };
 
@@ -548,22 +547,17 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
 
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       const ctx = new AudioCtx();
-      
-      const binaryString = window.atob(base64Audio);
-      const len = binaryString.length;
-      const bytes = new Uint8Array(len);
-      for (let i = 0; i < len; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
       }
+      const audioBuffer = await decodeGeminiSpeechToAudioBuffer(ctx, base64Audio);
 
-      const audioBuffer = await ctx.decodeAudioData(bytes.buffer);
-      
       stopAiVoicePlayback();
 
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
       source.connect(ctx.destination);
-      
+
       source.onended = () => {
         if (isMounted.current) {
           setAiHostStatus('idle');
@@ -637,7 +631,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
 
     if (!alreadyIn) {
       if (room.participants.length >= 8) {
-        alert("This Voice Lounge room is full! Max 8 people.");
+        toast.warning("This Voice Lounge room is full! Max 8 people.");
         return;
       }
       updatedParticipants.push(myParticipant);
@@ -1104,7 +1098,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
 
                     <span className="text-[10px] font-bold text-amber-300 tracking-wide flex items-center gap-1.5">
                       <Sparkles size={10} className="text-amber-400" />
-                      Auntie Shosh (Host)
+                      AI Host: Auntie Shosh
                     </span>
                   </div>
                 )}
@@ -1113,7 +1107,11 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
               {/* Local wave indicator visualizer */}
               <div className="flex flex-col items-center justify-center py-1">
                 <div className="h-6 flex items-center justify-center gap-1">
-                  {micVolume > 0 && !isMuted ? (
+                  {micBlocked ? (
+                    <span className="text-[9px] text-amber-400 uppercase tracking-widest font-semibold">
+                      Microphone blocked — text chat with Auntie Shosh active
+                    </span>
+                  ) : micVolume > 0 && !isMuted ? (
                     <div className="flex items-center gap-1 h-6">
                       <span className="w-0.5 bg-indigo-500 rounded-full animate-bounce h-2" style={{ animationDelay: '0.1s' }} />
                       <span className="w-0.5 bg-indigo-400 rounded-full animate-bounce h-4" style={{ animationDelay: '0.2s' }} />
@@ -1123,7 +1121,7 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
                     </div>
                   ) : (
                     <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold flex items-center gap-1.5">
-                      {isMuted ? "Your mic is muted" : "Wave stream silent"}
+                      {isMuted ? "Your mic is muted" : "Mic ready (speak anytime)"}
                     </span>
                   )}
                 </div>

@@ -1,30 +1,42 @@
 {
   "entities": {
     "userProfile": {
-      "title": "User Profile",
-      "description": "Information about a user.",
+      "title": "Public User Profile",
+      "description": "Publicly discoverable adult (18+) Pendo member profile without private PII (email/birthYear isolated in private subcollection).",
       "type": "object",
       "properties": {
-        "name": { "type": "string", "description": "User's full name" },
-        "age": { "type": "number", "description": "User's age" },
-        "location": { "type": "string", "description": "User's location" },
-        "neighborhood": { "type": "string", "description": "User's neighborhood" },
-        "bio": { "type": "string" },
-        "interests": { "type": "array", "items": { "type": "string" } },
-        "languages": { "type": "array", "items": { "type": "string" } },
-        "gender": { "type": "string" },
-        "lookingFor": { "type": "string" },
-        "photoUrl": { "type": "string" },
-        "voiceUrl": { "type": "string" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "age": { "type": "number" },
+        "ageVerified": { "type": "boolean" },
+        "ageAttested18Plus": { "type": "boolean" },
+        "location": { "type": "string", "maxLength": 64 },
+        "neighborhood": { "type": "string", "maxLength": 128 },
+        "zodiacSign": { "type": "string", "maxLength": 32 },
+        "bio": { "type": "string", "maxLength": 2000 },
+        "interests": { "type": "array", "items": { "type": "string", "maxLength": 48 } },
+        "languages": { "type": "array", "items": { "type": "string", "maxLength": 48 } },
+        "gender": { "type": "string", "maxLength": 32 },
+        "lookingFor": { "type": "string", "maxLength": 32 },
+        "photoUrl": { "type": "string", "maxLength": 200000 },
+        "voiceUrl": { "type": "string", "maxLength": 450000 },
         "boostExpiresAt": { "type": "number" },
         "isVerified": { "type": "boolean" },
+        "verificationMethod": { "type": "string", "maxLength": 32 },
         "trustScore": { "type": "number" },
-        "subscriptionTier": { "type": "string" },
-        "vibeCircle": { "type": "string", "description": "Kenyan Vibe Circle lifestyle tag" },
-        "recommendedVibeCircle": { "type": "string", "description": "Quiz recommended circle" },
+        "subscriptionTier": { "type": "string", "enum": ["FREE"] },
+        "vibeCircle": { "type": "string", "maxLength": 64 },
+        "recommendedVibeCircle": { "type": "string", "maxLength": 64 },
         "vibeQuizCompleted": { "type": "boolean" },
-        "ageVerified": { "type": "boolean" },
         "dataSaverEnabled": { "type": "boolean" },
+        "isDiscoverable": { "type": "boolean" },
+        "locationPrivacyMode": { "type": "string", "enum": ["CITY_ONLY", "PRECISE"] },
+        "notificationsEnabled": { "type": "boolean" },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "DEACTIVATED"] },
+        "blockedUserIds": { "type": "array", "items": { "type": "string", "maxLength": 128 } },
+        "suspended": { "type": "boolean" },
+        "giftsSent": { "type": "number" },
+        "giftsReceived": { "type": "number" },
         "coordinates": {
           "type": "object",
           "properties": {
@@ -35,29 +47,119 @@
       },
       "required": ["name", "age", "location", "bio"]
     },
-    "voiceRoom": {
-      "title": "Voice Room",
-      "description": "Information about a temporary, ephemeral voice room.",
+    "privateUserInfo": {
+      "title": "Private User PII",
+      "description": "Strictly private user PII isolated from public discovery profiles.",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "creatorId": { "type": "string" },
-        "creatorName": { "type": "string" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "birthYear": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid"]
+    },
+    "userBlock": {
+      "title": "User Block Record",
+      "description": "Records a block relationship created by blockerId.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "blockerId": { "type": "string", "maxLength": 128 },
+        "blockedUserId": { "type": "string", "maxLength": 128 },
+        "blockedUserName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "blockerId", "blockedUserId", "createdAt"]
+    },
+    "userReport": {
+      "title": "Safety Abuse Report",
+      "description": "Member-submitted safety/moderation report reviewed by admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 80 },
+        "targetUserId": { "type": "string", "maxLength": 128 },
+        "targetUserName": { "type": "string", "maxLength": 80 },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "HARASSMENT",
+            "FAKE_PROFILE",
+            "UNDERAGE_SUSPECTED",
+            "SCAM_OR_SOLICITATION",
+            "INAPPROPRIATE_CONTENT",
+            "OTHER"
+          ]
+        },
+        "details": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reporterId", "targetUserId", "targetUserName", "reason", "status", "createdAt"]
+    },
+    "supportTicket": {
+      "title": "Support Ticket",
+      "description": "Help and support inquiry submitted by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["ACCOUNT", "SAFETY", "VERIFICATION", "BUG", "FEEDBACK"] },
+        "subject": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "email", "category", "subject", "message", "status", "createdAt"]
+    },
+    "chatSession": {
+      "title": "Chat Session",
+      "description": "Direct or group chat metadata bounded to listed participants.",
+      "type": "object",
+      "properties": {
+        "participants": { "type": "array", "items": { "type": "string", "maxLength": 128 } },
+        "matchName": { "type": "string", "maxLength": 100 },
+        "isGroup": { "type": "boolean" },
+        "isVenue": { "type": "boolean" },
+        "matchPhoto": { "type": "string", "maxLength": 2048 },
+        "lastMessage": { "type": "string", "maxLength": 1000 },
+        "updaterId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participants", "matchName", "isGroup"]
+    },
+    "chatMessage": {
+      "title": "Chat Message",
+      "description": "Individual message belonging to a chat session.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "imageUrl": { "type": "string", "maxLength": 200000 },
+        "audioUrl": { "type": "string", "maxLength": 450000 },
+        "status": { "type": "string", "maxLength": 20 },
+        "isSystem": { "type": "boolean" },
+        "translation": { "type": "string", "maxLength": 2000 },
+        "reactions": { "type": "object" }
+      },
+      "required": ["senderId", "text", "timestamp"]
+    },
+    "voiceRoom": {
+      "title": "Voice Room",
+      "description": "Ephemeral voice speed-dating lounge.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "creatorName": { "type": "string", "maxLength": 100 },
         "createdAt": { "type": "number" },
         "expiresAt": { "type": "number" },
-        "participants": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "userId": { "type": "string" },
-              "name": { "type": "string" },
-              "isMuted": { "type": "boolean" },
-              "isSpeaking": { "type": "boolean" },
-              "joinedAt": { "type": "number" }
-            }
-          }
-        }
+        "participants": { "type": "array", "items": { "type": "object" } }
       },
       "required": ["name", "creatorId", "creatorName", "createdAt", "expiresAt", "participants"]
     },
@@ -66,28 +168,29 @@
       "description": "Records a user's LIKE or PASS action on another profile.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "targetId": { "type": "string" },
-        "targetName": { "type": "string" },
-        "action": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetName": { "type": "string", "maxLength": 80 },
+        "action": { "type": "string", "enum": ["LIKE", "PASS"] },
         "createdAt": { "type": "number" }
       },
       "required": ["userId", "targetId", "action", "createdAt"]
     },
     "safetyCheckin": {
       "title": "Date Safety Check-In",
-      "description": "Live Date Safety Check-In record.",
+      "description": "Live Date Safety Check-In record owned by userId.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "userName": { "type": "string" },
-        "matchName": { "type": "string" },
-        "venueName": { "type": "string" },
-        "city": { "type": "string" },
-        "emergencyContactName": { "type": "string" },
-        "emergencyContactPhone": { "type": "string" },
-        "status": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 128 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "matchName": { "type": "string", "maxLength": 128 },
+        "venueName": { "type": "string", "maxLength": 200 },
+        "city": { "type": "string", "maxLength": 64 },
+        "emergencyContactName": { "type": "string", "maxLength": 128 },
+        "emergencyContactPhone": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SAFE", "SAFE_COMPLETED", "ALERT", "ALERT_TRIGGERED"] },
         "createdAt": { "type": "number" },
         "checkInBy": { "type": "number" }
       },
@@ -98,25 +201,25 @@
       "description": "RSVP record for a Kenyan Vibe Circle meetup event.",
       "type": "object",
       "properties": {
-        "eventId": { "type": "string" },
-        "userId": { "type": "string" },
-        "userName": { "type": "string" },
-        "vibeCircle": { "type": "string" },
-        "status": { "type": "string" },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 128 },
+        "vibeCircle": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["GOING", "CANCELLED"] },
         "createdAt": { "type": "number" }
       },
       "required": ["eventId", "userId", "userName", "vibeCircle", "status", "createdAt"]
     },
     "notificationItem": {
       "title": "User Notification",
-      "description": "Real-time notification item for matches, free Zawadi gifts, and meetup RSVPs.",
+      "description": "Private notification item for matches, free Zawadi gifts, and meetup RSVPs.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "type": { "type": "string" },
-        "title": { "type": "string" },
-        "body": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["MATCH", "ZAWADI", "MEETUP", "CIRCLE"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 500 },
         "read": { "type": "boolean" },
         "createdAt": { "type": "number" }
       },
@@ -127,12 +230,12 @@
       "description": "Private checklist and store configuration state strictly owned by Vincent Mwangangi.",
       "type": "object",
       "properties": {
-        "ownerEmail": { "type": "string" },
+        "ownerEmail": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "number" },
         "completedSteps": { "type": "object" },
-        "androidSha256": { "type": "string" },
-        "appleTeamId": { "type": "string" },
-        "notes": { "type": "string" }
+        "androidSha256": { "type": "string", "maxLength": 128 },
+        "appleTeamId": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 2000 }
       },
       "required": ["ownerEmail", "updatedAt", "completedSteps"]
     }
@@ -140,23 +243,47 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/userProfile" },
-      "description": "User profiles. Users can only edit their own profile."
+      "description": "Public adult (18+) member profiles. Users can create/update/delete only their own profile; suspended field immutable for non-admins."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/privateUserInfo" },
+      "description": "Private user PII (email, birthYear) strictly accessible only by owner or verified admin."
+    },
+    "/blocks/{blockId}": {
+      "schema": { "$ref": "#/entities/userBlock" },
+      "description": "User block records created and managed strictly by blockerId."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/userReport" },
+      "description": "Safety abuse reports submitted by signed-in members; moderated solely by verified admin."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/supportTicket" },
+      "description": "Member help & support tickets readable by ticket owner or verified admin."
+    },
+    "/chatSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/chatSession" },
+      "description": "Participant-scoped chat session metadata."
+    },
+    "/chatSessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/chatMessage" },
+      "description": "Participant-scoped messages inside a chat session."
     },
     "/voiceRooms/{roomId}": {
       "schema": { "$ref": "#/entities/voiceRoom" },
-      "description": "Ephemeral voice rooms. Anyone signed in can read and join, host can delete."
+      "description": "Ephemeral voice rooms. Signed-in users can browse/create/join; host can delete."
     },
     "/swipes/{swipeId}": {
       "schema": { "$ref": "#/entities/swipe" },
-      "description": "Directional swipes by signed-in users."
+      "description": "Directional swipes owned strictly by userId."
     },
     "/safetyCheckins/{checkinId}": {
       "schema": { "$ref": "#/entities/safetyCheckin" },
-      "description": "Live Date Safety Check-In beacons created by users."
+      "description": "Live Date Safety Check-In beacons created and owned strictly by userId."
     },
     "/vibeMeetups/{eventId}/rsvps/{userId}": {
       "schema": { "$ref": "#/entities/vibeMeetupRsvp" },
-      "description": "Vibe Circle meetup RSVPs owned by the signed-in user."
+      "description": "Vibe Circle meetup RSVPs owned strictly by the signed-in user."
     },
     "/notifications/{userId}/items/{itemId}": {
       "schema": { "$ref": "#/entities/notificationItem" },

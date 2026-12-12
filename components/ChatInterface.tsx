@@ -2,6 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ChatSession, ChatMessage, MatchProfile, UserProfile } from '../types';
 import { generateIcebreaker, generateDateIdeas, explainMessage } from '../services/geminiService';
 import { safeGetMediaStream, safeGetDisplayMedia, safeCopyToClipboard } from '../services/compat';
+import { validateAndCompressImage, blobToBoundedAudioDataUrl } from '../services/mediaUtils';
+import { useToast } from './ui/ToastProvider';
+import { SafeAvatar } from './ui/SafeAvatar';
 import { ChevronLeft, Send, Sparkles, MoreVertical, Calendar, Loader2, Video, Phone, Mic, MicOff, VideoOff, PhoneOff, RefreshCw, Monitor, Hand, MonitorOff, Globe, Trash2, Users, Users as UsersIcon, Plus as Plus, PlusCircle, User, Crown, X, SmilePlus, Camera, Gift, ShieldCheck } from 'lucide-react';
 
 // --- Video Call Component ---
@@ -161,17 +164,19 @@ const VideoCallInterface: React.FC<VideoCallProps> = ({ matchName, matchPhoto, o
 
   return (
     <div className="fixed inset-0 z-[60] bg-slate-900 flex flex-col animate-fade-in">
-      {/* Main Video Area (Remote) */}
+      {/* Main Video Area (Local Camera Preview + Live Match Prompt) */}
       <div className="flex-1 relative overflow-hidden flex items-center justify-center">
-        {/* Simulated Remote Stream using Profile Photo */}
         <div className="absolute inset-0">
-          <img src={matchPhoto} alt={matchName} className="w-full h-full object-cover opacity-50 blur-sm" />
-          <div className="absolute inset-0 bg-black/30" />
+          <SafeAvatar src={matchPhoto} name={matchName} className="w-full h-full object-cover opacity-45 blur-sm" />
+          <div className="absolute inset-0 bg-black/40" />
         </div>
         
-        <div className="relative z-10 flex flex-col items-center animate-pulse-slow">
+        <div className="relative z-10 flex flex-col items-center px-6 text-center">
+          <span className="mb-3 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-300/40 text-amber-200 text-[11px] font-bold">
+            Interactive Video Preview · Use Google Meet VidDate for live peer video
+          </span>
           <div className="w-32 h-32 rounded-full border-4 border-white/20 overflow-hidden mb-4 shadow-2xl relative">
-            <img src={matchPhoto} alt={matchName} className="w-full h-full object-cover" />
+            <SafeAvatar src={matchPhoto} name={matchName} className="w-full h-full object-cover" />
           </div>
           <h2 className="text-2xl font-bold text-white mb-1">{matchName}</h2>
           <p className="text-rose-200 font-medium">{callStatus}</p>
@@ -532,10 +537,10 @@ export const ChatList: React.FC<ChatListProps> = ({ chats, onSelectChat, onCreat
               className="flex items-center gap-4 p-4 bg-white rounded-2xl shadow-sm border border-slate-100 cursor-pointer active:bg-slate-50 transition-colors relative"
             >
               <div className="relative">
-                <img 
-                  src={chat.matchPhoto} 
-                  alt={chat.matchName} 
-                  className={`object-cover ${chat.isGroup ? 'w-16 h-16 rounded-2xl' : 'w-16 h-16 rounded-full'}`} 
+                <SafeAvatar
+                  src={chat.matchPhoto}
+                  name={chat.matchName}
+                  className={`object-cover ${chat.isGroup ? 'w-16 h-16 rounded-2xl' : 'w-16 h-16 rounded-full'}`}
                 />
                 {chat.isGroup && (
                    <div className="absolute -bottom-1 -right-1 bg-white p-0.5 rounded-full">
@@ -548,7 +553,14 @@ export const ChatList: React.FC<ChatListProps> = ({ chats, onSelectChat, onCreat
 
               <div className="flex-1 min-w-0">
                 <div className="flex justify-between items-baseline mb-1">
-                  <h3 className="font-bold text-slate-900 truncate">{chat.matchName}</h3>
+                  <h3 className="font-bold text-slate-900 truncate flex items-center gap-1.5">
+                    <span className="truncate">{chat.matchName}</span>
+                    {chat.isSampleChat && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold shrink-0">
+                        Sample
+                      </span>
+                    )}
+                  </h3>
                   {chat.messages.length > 0 && (
                     <span className="text-xs text-slate-400">
                       {new Date(chat.messages[chat.messages.length - 1].timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
@@ -598,6 +610,7 @@ interface ChatRoomProps {
   onSendMessage: (text: string, imageUrl?: string, audioUrl?: string) => void;
   onDeleteMessage: (matchId: string, msgId: string) => void;
   onBlockUser?: (matchId: string) => void;
+  onOpenReportBlock?: (targetId: string, targetName: string) => void;
   typingUsers?: string[];
   onOpenSafetyCheckin?: (matchName: string) => void;
   onStartVoiceCall?: (matchProfile: MatchProfile | null) => void;
@@ -613,7 +626,8 @@ export const KENYAN_GIFTS = [
   { id: 'safari', name: 'Maasai Mara Safari Pass 🦁', price: 'Free', desc: 'A golden weekend safari invite for an unforgettable savannah getaway.', color: 'from-purple-600 to-indigo-800', icon: '🦁' },
 ];
 
-export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchProfile, onBack, onSendMessage, onDeleteMessage, onBlockUser, typingUsers, onOpenSafetyCheckin, onStartVoiceCall }) => {
+export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchProfile, onBack, onSendMessage, onDeleteMessage, onBlockUser, onOpenReportBlock, typingUsers, onOpenSafetyCheckin, onStartVoiceCall }) => {
+  const toast = useToast();
   const [inputText, setInputText] = useState('');
   const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
   const [loadingAi, setLoadingAi] = useState(false);
@@ -669,11 +683,18 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
     setAiSuggestion(null);
   };
 
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const imageUrl = URL.createObjectURL(file);
-      onSendMessage('', imageUrl);
+    if (!file) return;
+    try {
+      const { dataUrl } = await validateAndCompressImage(file, {
+        maxDimension: 960,
+        maxDataUrlBytes: 180_000,
+      });
+      onSendMessage('', dataUrl);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not process selected photo.');
+    } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -682,7 +703,8 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
     try {
       const stream = await safeGetMediaStream({ audio: true });
       if (!stream) {
-        throw new Error("Could not acquire microphone channel. Permissions blocked in sandboxed preview.");
+        toast.warning('Microphone permission is blocked in your browser. Please allow mic access to record voice notes.');
+        return;
       }
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
@@ -706,6 +728,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
       }, 1000);
     } catch (err) {
       console.error("Error accessing microphone", err);
+      toast.warning('Could not access microphone for voice recording.');
     }
   };
 
@@ -724,11 +747,17 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
     setAudioBlob(null);
   };
 
-  const sendAudioMessage = () => {
+  const sendAudioMessage = async () => {
+    stopRecording();
     if (audioBlob) {
-      const audioUrl = URL.createObjectURL(audioBlob);
-      onSendMessage('', undefined, audioUrl);
-      setAudioBlob(null);
+      try {
+        const audioDataUrl = await blobToBoundedAudioDataUrl(audioBlob);
+        onSendMessage('', undefined, audioDataUrl);
+      } catch (err: any) {
+        toast.error(err?.message || 'Could not encode voice note.');
+      } finally {
+        setAudioBlob(null);
+      }
     }
   };
 
@@ -913,12 +942,17 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
         <div className="flex items-center gap-3">
           <button type="button" onClick={onBack} aria-label="Back to chats" className="p-2 -ml-2 hover:bg-slate-100 rounded-full"><ChevronLeft size={24} className="text-slate-600" aria-hidden="true" /></button>
           <div onClick={() => isGroup && setShowGroupMembers(true)} className={`flex items-center gap-3 ${isGroup ? 'cursor-pointer hover:opacity-70 transition-opacity' : ''}`}>
-            <img src={session.matchPhoto} alt={session.matchName} className={`object-cover border border-slate-200 ${isGroup ? 'w-10 h-10 rounded-lg' : 'w-10 h-10 rounded-full'}`} />
+            <SafeAvatar src={session.matchPhoto} name={session.matchName} className={`object-cover border border-slate-200 ${isGroup ? 'w-10 h-10 rounded-lg' : 'w-10 h-10 rounded-full'}`} />
             <div>
               <h3 className="font-bold text-slate-900 text-sm leading-tight flex items-center gap-1">
                 {session.matchName}
                 {!isGroup && matchProfile?.isVerified && <ShieldCheck size={14} className="text-emerald-600" aria-hidden="true" />}
                 {isGroup && <UsersIcon size={12} className="text-slate-500" aria-hidden="true" />}
+                {session.isSampleChat && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">
+                    Sample
+                  </span>
+                )}
               </h3>
               <span className="text-xs text-emerald-700 font-medium">
                 {isGroup ? `${MOCK_GROUP_MEMBERS.length} members` : `Online · ${matchProfile?.location || 'Kenya'}`}
@@ -949,22 +983,74 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
               >
                 <Phone size={19} aria-hidden="true" />
               </button>
-              <button type="button" onClick={() => setIsInCall(true)} className="p-2 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-full transition-colors" title="Video Call" aria-label="Start Video Call"><Video size={20} aria-hidden="true" /></button>
+              <button type="button" onClick={() => setIsInCall(true)} className="p-2 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-full transition-colors" title="Video Call Preview" aria-label="Start Video Call Preview"><Video size={20} aria-hidden="true" /></button>
               <button type="button" onClick={() => handleDateIdeas(false)} className="p-2 text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-full transition-colors" title="AI Date Ideas" aria-label="Get AI Date Ideas"><Calendar size={20} aria-hidden="true" /></button>
             </>
           )}
           {isGroup && <button type="button" onClick={() => setShowGroupMembers(true)} aria-label="View group members" className="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-full transition-colors"><UsersIcon size={20} aria-hidden="true" /></button>}
           <button type="button" onClick={() => setShowOptionsMenu(!showOptionsMenu)} aria-label="Chat options" className="p-2 text-slate-500 hover:text-slate-700 rounded-full"><MoreVertical size={20} aria-hidden="true" /></button>
           
-          {/* Options Dropdown */}
-          {showOptionsMenu && !isGroup && (
-            <div className="absolute top-12 right-0 w-48 bg-white border border-slate-100 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-200">
-               <button 
-                  onClick={() => { setShowOptionsMenu(false); if(matchProfile && onBlockUser) onBlockUser(matchProfile.id); }}
-                  className="w-full text-left px-4 py-3 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2 font-medium"
-               >
-                  <Hand size={16} /> Block & Report
-               </button>
+          {/* Options Dropdown (Both Direct and Group chats) */}
+          {showOptionsMenu && (
+            <div className="absolute top-12 right-0 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-200 py-1">
+              {!isGroup ? (
+                <>
+                  {onOpenSafetyCheckin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOptionsMenu(false);
+                        onOpenSafetyCheckin(session.matchName);
+                      }}
+                      className="w-full text-left px-4 py-3 text-xs text-slate-800 hover:bg-slate-50 flex items-center gap-2 font-bold"
+                    >
+                      <ShieldCheck size={15} className="text-emerald-600" aria-hidden="true" /> Safety Check-In
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOptionsMenu(false);
+                      const targetId = matchProfile?.id || session.matchId;
+                      if (onOpenReportBlock) {
+                        onOpenReportBlock(targetId, session.matchName);
+                      } else if (onBlockUser) {
+                        onBlockUser(targetId);
+                      }
+                    }}
+                    className="w-full text-left px-4 py-3 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 font-bold"
+                  >
+                    <Hand size={15} aria-hidden="true" /> Report or Block {session.matchName}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOptionsMenu(false);
+                      setShowGroupMembers(true);
+                    }}
+                    className="w-full text-left px-4 py-3 text-xs text-slate-800 hover:bg-slate-50 flex items-center gap-2 font-bold"
+                  >
+                    <UsersIcon size={15} className="text-rose-600" aria-hidden="true" /> Group Members
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOptionsMenu(false);
+                      if (onOpenReportBlock) {
+                        onOpenReportBlock(session.matchId, session.matchName);
+                      } else if (onBlockUser) {
+                        onBlockUser(session.matchId);
+                      }
+                    }}
+                    className="w-full text-left px-4 py-3 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 font-bold"
+                  >
+                    <Hand size={15} aria-hidden="true" /> Leave / Report Group
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -1071,6 +1157,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
                   </div>
 
                   <div className={`flex items-center gap-2 mt-1 ${msg.senderId === 'me' ? 'justify-end' : 'justify-start'}`}>
+                     {msg.isDemoReply && (
+                       <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                         Sample Reply
+                       </span>
+                     )}
                      <span className="text-[10px] text-slate-400">
                        {msg.timestamp.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
                      </span>

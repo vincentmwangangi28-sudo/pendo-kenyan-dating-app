@@ -4,6 +4,8 @@ import { Button } from './Button';
 import { generateGroupDescription, generateGroupImage } from '../services/geminiService';
 import { Sparkles, Image, Users, X, Loader2, Paintbrush } from 'lucide-react';
 import { INTERESTS_LIST } from './ProfileSetup';
+import { useToast } from './ui/ToastProvider';
+import { SafeAvatar } from './ui/SafeAvatar';
 
 interface GroupCreationProps {
   onSave: (group: GroupProfile) => void;
@@ -11,6 +13,7 @@ interface GroupCreationProps {
 }
 
 export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }) => {
+  const toast = useToast();
   const [name, setName] = useState('');
   const [interest, setInterest] = useState('');
   const [description, setDescription] = useState('');
@@ -36,8 +39,9 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
     if (base64Image) {
         setPhotoUrl(base64Image);
         setShowImageGen(false);
+        toast.success('Cover image generated for your community group.');
     } else {
-        alert("Failed to generate image. Try again.");
+        toast.error("Failed to generate cover image. Please try another prompt.");
     }
     setIsGeneratingImg(false);
   };
@@ -70,7 +74,7 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
         
         {/* Photo Placeholder */}
         <div className="w-full h-48 bg-slate-200 rounded-2xl overflow-hidden relative group shadow-inner">
-           <img src={photoUrl} alt="Group Cover" className="w-full h-full object-cover" />
+           <SafeAvatar src={photoUrl} alt={name || 'Group Cover'} name={name || 'Group'} className="w-full h-full object-cover" />
            <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer gap-2">
              <button 
                 onClick={() => setShowImageGen(true)}

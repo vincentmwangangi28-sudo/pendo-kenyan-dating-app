@@ -150,4 +150,28 @@ test.describe('Pendo Kenya Dating E2E', () => {
     await expect(page.getByRole('heading', { name: 'Restricted Workspace' })).toBeVisible();
     await expect(page.getByText(/Pendo Copy & Paste Launch Center/i)).toHaveCount(0);
   });
+
+  test('enforces strict 18+ onboarding gate without silent clamping and opens Legal & Support Center', async ({ page }) => {
+    await page.goto('/');
+
+    // Open Privacy Policy from footer and submit a Support ticket
+    await page.getByRole('button', { name: 'Privacy Policy' }).click();
+    const legalDialog = page.getByRole('dialog');
+    await expect(legalDialog.getByRole('heading', { name: 'Pendo Privacy Policy' })).toBeVisible();
+    await legalDialog.getByRole('button', { name: 'Help & Support' }).click();
+    await page.getByLabel('Your Email Address').fill('qa@pendo.website');
+    await page.getByLabel('Subject').fill('Account safety check');
+    await page.getByLabel('Details').fill('Testing the interactive support form inside Legal & Support Center.');
+    await page.getByRole('button', { name: 'Submit Support Request' }).click();
+    await expect(page.getByText(/Support Ticket Received/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Close Legal and Support Modal' }).click();
+
+    // Enter Guest Preview -> enter underage value (<18) -> confirm block & stay on setup
+    await page.getByRole('button', { name: 'Preview as Guest' }).click();
+    const ageInput = page.getByLabel('Age (Must be 18+)');
+    await ageInput.fill('16');
+    await expect(page.getByText('Pendo is strictly for adults aged 18 and older.').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Save & Start Matching' }).click();
+    await expect(page.getByRole('button', { name: 'Save & Start Matching' })).toBeVisible();
+  });
 });

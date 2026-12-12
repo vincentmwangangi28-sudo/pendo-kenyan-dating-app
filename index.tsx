@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { safeStorage } from './services/storage';
+import { ToastProvider } from './components/ui/ToastProvider';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -23,27 +24,37 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
       return (
         <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md w-full bg-white rounded-3xl p-8 shadow-xl border border-rose-100 flex flex-col items-center">
-            <div className="w-16 h-16 rounded-full bg-rose-50 flex items-center justify-center text-rose-500 text-3xl mb-4 animate-bounce">
+            <div className="w-16 h-16 rounded-full bg-rose-50 flex items-center justify-center text-rose-600 text-3xl mb-4">
               ❤️
             </div>
-            <h1 className="text-2xl font-black text-rose-600 mb-2">Pendo Journey Rescue</h1>
+            <h1 className="text-2xl font-black text-rose-600 mb-2">Pendo Recovery</h1>
             <p className="text-slate-600 text-sm mb-6 leading-relaxed">
-              We encountered a small bump while Loading Pendo. This can happen when third-party components (such as offline database caches or maps) load in sandboxed browser frames.
+              Something unexpected interrupted Pendo. Reload the screen or reset local session cache to continue safely.
             </p>
             <div className="w-full bg-slate-50 rounded-2xl p-4 text-left border border-slate-100 mb-6 max-h-32 overflow-y-auto">
               <p className="font-mono text-xs text-rose-700 break-words font-semibold">
-                {this.state.error?.message || "Unknown error"}
+                {this.state.error?.message || "Unexpected application error"}
               </p>
             </div>
-            <button 
-              onClick={() => {
-                safeStorage.clear();
-                window.location.reload();
-              }}
-              className="w-full bg-rose-600 hover:bg-rose-700 text-white rounded-2xl py-3 px-4 font-bold transition-all shadow-md active:scale-95"
-            >
-              Restart Pendo App
-            </button>
+            <div className="w-full flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full min-h-[44px] bg-slate-900 hover:bg-slate-800 text-white rounded-2xl py-3 px-4 font-bold transition-all shadow-md cursor-pointer"
+              >
+                Reload Pendo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  safeStorage.clear();
+                  window.location.href = '/';
+                }}
+                className="w-full min-h-[44px] bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-2xl py-3 px-4 font-bold transition-all cursor-pointer"
+              >
+                Reset Local Cache &amp; Go Home
+              </button>
+            </div>
           </div>
         </div>
       );
@@ -62,7 +73,9 @@ const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      <ToastProvider>
+        <App />
+      </ToastProvider>
     </ErrorBoundary>
   </React.StrictMode>
 );

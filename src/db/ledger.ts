@@ -2,7 +2,7 @@ import { eq, and } from 'drizzle-orm';
 import { db } from './index.ts';
 import { meetupRsvps, pushSubscriptions } from './schema.ts';
 import { INITIAL_VIBE_MEETUPS } from '../lib/vibeCirclesData.ts';
-import type { AppNotification, VibeMeetupEvent } from '../../types.ts';
+import type { AppNotification, SafetyCheckin, SupportTicket, UserReport, VibeMeetupEvent } from '../../types.ts';
 
 const hasPostgresConfig = () => Boolean(process.env.DATABASE_URL || process.env.SQL_HOST);
 
@@ -10,6 +10,9 @@ const hasPostgresConfig = () => Boolean(process.env.DATABASE_URL || process.env.
 const rsvpMemoryStore = new Map<string, Set<string>>(); // eventId -> Set<userId>
 const notificationMemoryStore = new Map<string, AppNotification[]>(); // userId -> items
 const pushSubMemoryStore = new Map<string, { userId: string; endpoint: string; p256dh?: string; authKey?: string }>();
+const reportsMemoryStore: UserReport[] = [];
+const supportTicketsMemoryStore: SupportTicket[] = [];
+const safetyCheckinsMemoryStore = new Map<string, SafetyCheckin>();
 
 // Seed initial RSVP counts from catalog
 for (const evt of INITIAL_VIBE_MEETUPS) {
@@ -69,7 +72,7 @@ export async function toggleVibeMeetupRsvp(params: {
   }
 
   // Server-authoritative Age & Pendo Ngao Trust Score gating
-  if (params.userAge < template.minAge) {
+  if (!Number.isFinite(params.userAge) || params.userAge < template.minAge || params.userAge > 99) {
     return {
       ok: false,
       status: 403,
@@ -113,7 +116,6 @@ export async function toggleVibeMeetupRsvp(params: {
 
 export function addUserNotification(item: AppNotification): AppNotification {
   const existing = notificationMemoryStore.get(item.userId) || [];
-  // Idempotent by notification id
   if (existing.some((n) => n.id === item.id)) {
     return item;
   }
@@ -163,4 +165,63 @@ export async function savePushSubscription(sub: {
     } catch {}
   }
   return { saved: true, count: pushSubMemoryStore.size };
+}
+
+export function saveSafetyCheckin(checkin: SafetyCheckin): SafetyCheckin {
+  if (safetyCheckinsMemoryStore.size >= 500) {
+    const oldestKey = safetyCheckinsMemoryStore.keys().next().value;
+    if (oldestKey) safetyCheckinsMemoryStore.delete(oldestKey);
+  }
+  safetyCheckinsMemoryStore.set(checkin.id, checkin);
+  return checkin;
+}
+
+export function createUserReport(report: Omit<UserReport, 'id' | 'status' | 'createdAt'>): UserReport {
+  const created: UserReport = {
+    ...report,
+    id: `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    status: 'OPEN',
+    createdAt: Date.now(),
+  };
+  reportsMemoryStore.unshift(created);
+  if (reportsMemoryStore.length > 500) {
+    reportsMemoryStore.length = 500;
+  }
+  return created;
+}
+
+export function listUserReports(): UserReport[] {
+  return [...reportsMemoryStore];
+}
+
+export function updateUserReportStatus(id: string, status: UserReport['status']): UserReport | null {
+  const item = reportsMemoryStore.find((r) => r.id === id);
+  if (!item) return null;
+  item.status = status;
+  return item;
+}
+
+export function createSupportTicket(ticket: Omit<SupportTicket, 'id' | 'status' | 'createdAt'>): SupportTicket {
+  const created: SupportTicket = {
+    ...ticket,
+    id: `tkt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    status: 'OPEN',
+    createdAt: Date.now(),
+  };
+  supportTicketsMemoryStore.unshift(created);
+  if (supportTicketsMemoryStore.length > 500) {
+    supportTicketsMemoryStore.length = 500;
+  }
+  return created;
+}
+
+export function listSupportTickets(): SupportTicket[] {
+  return [...supportTicketsMemoryStore];
+}
+
+export function updateSupportTicketStatus(id: string, status: SupportTicket['status']): SupportTicket | null {
+  const item = supportTicketsMemoryStore.find((t) => t.id === id);
+  if (!item) return null;
+  item.status = status;
+  return item;
 }

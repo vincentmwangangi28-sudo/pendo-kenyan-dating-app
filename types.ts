@@ -2,6 +2,8 @@ export interface UserProfile {
   uid?: string;
   name: string;
   age: number;
+  birthYear?: number;
+  ageAttested18Plus?: boolean;
   location: string;
   neighborhood?: string;
   zodiacSign?: string;
@@ -21,6 +23,12 @@ export interface UserProfile {
   vibeQuizCompleted?: boolean;
   ageVerified?: boolean;
   dataSaverEnabled?: boolean;
+  isDiscoverable?: boolean;
+  locationPrivacyMode?: 'CITY_ONLY' | 'PRECISE';
+  notificationsEnabled?: boolean;
+  accountStatus?: 'ACTIVE' | 'DEACTIVATED';
+  blockedUserIds?: string[];
+  suspended?: boolean;
   giftsSent?: number;
   giftsReceived?: number;
   coordinates?: {
@@ -48,6 +56,7 @@ export interface MatchProfile {
   trustScore?: number; // 0-100 trust score
   subscriptionTier?: 'FREE';
   vibeCircle?: string;
+  isSampleProfile?: boolean;
   badges?: ('Verified' | 'Top Pick' | 'Newbie' | 'Compatible')[];
   coordinates?: {
     latitude: number;
@@ -111,7 +120,8 @@ export interface ChatMessage {
   imageUrl?: string;
   audioUrl?: string; // Voice note
   timestamp: Date;
-  isSystem?: boolean; 
+  isSystem?: boolean;
+  isDemoReply?: boolean;
   status?: 'sent' | 'delivered' | 'read'; // Read receipt
   translation?: string; // To store AI explanation of the message
   reactions?: { [emoji: string]: number }; // Map of emoji to count
@@ -122,6 +132,7 @@ export interface ChatSession {
   matchId: string; // Used as groupId for groups
   isGroup?: boolean;
   isVenue?: boolean; // New flag for location-based groups
+  isSampleChat?: boolean;
   matchName: string; // or Group Name
   matchPhoto: string; // or Group Photo
   lastMessage: string;
@@ -155,6 +166,37 @@ export interface AppNotification {
   read: boolean;
   targetView?: AppView;
   targetId?: string;
+  createdAt: number;
+}
+
+export type ReportReason =
+  | 'HARASSMENT'
+  | 'FAKE_PROFILE'
+  | 'UNDERAGE_SUSPECTED'
+  | 'SCAM_OR_SOLICITATION'
+  | 'INAPPROPRIATE_CONTENT'
+  | 'OTHER';
+
+export interface UserReport {
+  id: string;
+  reporterId: string;
+  reporterName: string;
+  targetUserId: string;
+  targetUserName: string;
+  reason: ReportReason;
+  details: string;
+  status: 'OPEN' | 'RESOLVED' | 'DISMISSED';
+  createdAt: number;
+}
+
+export interface SupportTicket {
+  id: string;
+  userId: string;
+  email: string;
+  category: 'ACCOUNT' | 'SAFETY' | 'VERIFICATION' | 'BUG' | 'FEEDBACK';
+  subject: string;
+  message: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
   createdAt: number;
 }
 

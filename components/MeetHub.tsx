@@ -560,21 +560,8 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
     } catch (err: any) {
       console.warn("Hardware media permissions restricted:", err);
       setTestVideoBlocked(true);
-      setTestStatusMsg("Simulating device: Testing your custom avatar & status.");
-      
-      // Simulate fake audio rhythm
-      let increment = 1;
-      let mockVol = 12;
-      const interval = setInterval(() => {
-        if (streamRef.current === null && isHardTesting) {
-          mockVol += (Math.random() * 20 - 10) * increment;
-          if (mockVol < 10) mockVol = 15;
-          if (mockVol > 90) mockVol = 80;
-          setMicVolume(Math.floor(mockVol));
-        } else {
-          clearInterval(interval);
-        }
-      }, 350);
+      setMicVolume(0);
+      setTestStatusMsg("Camera & mic permissions blocked. Allow browser access before joining Google Meet.");
     }
   };
 
@@ -1680,14 +1667,14 @@ export const MeetHub: React.FC<MeetHubProps> = ({ chats, onBack, onShareLinkInCh
               <div className="absolute inset-0 flex items-center justify-center">
                 {isHardTesting ? (
                   testVideoBlocked ? (
-                    // Sandbox avatar fallback state
-                    <div className="text-center space-y-2 z-10 flex flex-col items-center max-w-[200px]" id="sandbox-avatar-display">
-                      <div className="w-16 h-16 bg-gradient-to-tr from-purple-500 to-rose-400 rounded-full flex items-center justify-center shadow-lg animate-bounce animate-duration-1000">
-                        <Smile size={32} className="text-white" />
+                    // Hardware blocked state
+                    <div className="text-center space-y-2 z-10 flex flex-col items-center max-w-[220px]" id="sandbox-avatar-display">
+                      <div className="w-16 h-16 bg-slate-800 border border-amber-400/50 rounded-full flex items-center justify-center shadow-lg">
+                        <Camera size={28} className="text-amber-300" />
                       </div>
                       <div>
-                        <p className="text-xs font-bold font-sans">Avatar Tester Mode</p>
-                        <p className="text-[10px] text-purple-200 mt-0.5">Camera running secure sandbox.</p>
+                        <p className="text-xs font-bold font-sans text-amber-200">Camera &amp; Mic Unavailable</p>
+                        <p className="text-[10px] text-slate-300 mt-0.5">Grant browser camera &amp; microphone permissions to preview live hardware.</p>
                       </div>
                     </div>
                   ) : (

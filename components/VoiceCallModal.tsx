@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MatchProfile, UserProfile } from '../types';
-import { Phone, PhoneOff, Mic, MicOff, Volume2, VolumeX, Sparkles, ShieldCheck, Heart, MessageSquare } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, Volume2, VolumeX, Sparkles, ShieldCheck } from 'lucide-react';
+import { SafeAvatar } from './ui/SafeAvatar';
 
 interface VoiceCallModalProps {
   isOpen: boolean;
@@ -213,10 +214,12 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
           {callState === 'connected' && (
             <div className="absolute -inset-2.5 rounded-full border-2 border-emerald-400/50 animate-pulse"></div>
           )}
-          <img
+          <SafeAvatar
             src={match.photoUrl}
             alt={match.name}
+            name={match.name}
             className="relative h-28 w-28 rounded-full object-cover border-4 border-white/20 shadow-xl"
+            fallbackClassName="relative h-28 w-28 rounded-full bg-rose-700 text-white text-2xl font-black flex items-center justify-center border-4 border-white/20 shadow-xl"
           />
         </div>
 
@@ -245,8 +248,8 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
                 />
               ))}
             </div>
-            <p className="text-[10px] text-slate-400 mt-1">
-              {isMuted ? 'Microphone muted' : 'Voice connected · Live 1-on-1 audio'}
+            <p className="text-[10px] text-slate-300 mt-1">
+              {isMuted ? 'Microphone muted' : 'Interactive Voice Call Preview · Use Google Meet VidDate for live peer calls'}
             </p>
           </div>
         )}

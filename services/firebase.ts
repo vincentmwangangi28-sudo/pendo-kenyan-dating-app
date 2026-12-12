@@ -12,8 +12,19 @@ import {
   initializeFirestore,
   getFirestore,
   memoryLocalCache,
+  collection,
   doc,
   getDocFromServer,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  orderBy,
+  limit,
+  serverTimestamp,
+  arrayUnion,
+  arrayRemove,
   setLogLevel,
   disableNetwork,
   enableNetwork,
@@ -22,6 +33,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 import { googleAuthLogger } from './googleAuthLogger';
 import { authNotificationService } from './authNotificationService';
 import { safeStorage } from './storage';
+import type { SupportTicket, UserReport } from '../types';
 
 const resolvedFirebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey || "AIzaSyDK7DyMQ6KLGmFqurmspT1OTjaJxSKlTx4",
@@ -356,4 +368,229 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   googleAuthLogger.logFirestoreOperation(operationType, path || 'unknown', false, errInfo);
   throw new Error(JSON.stringify(errInfo));
 }
+
+export async function savePrivateUserInfo(
+  uid: string,
+  info: { email?: string | null; birthYear?: number | null }
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || isFirestoreOffline()) return;
+  const path = `users/${uid}/private/info`;
+  try {
+    await setDoc(
+      doc(db, 'users', uid, 'private', 'info'),
+      {
+        uid,
+        ...(info.email ? { email: String(info.email).slice(0, 160) } : {}),
+        ...(typeof info.birthYear === 'number' ? { birthYear: info.birthYear } : {}),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function submitUserReportToFirestore(report: UserReport): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) return;
+  const path = `reports/${report.id}`;
+  try {
+    await setDoc(doc(db, 'reports', report.id), {
+      id: report.id,
+      reporterId: auth.currentUser.uid,
+      reporterName: report.reporterName.slice(0, 80),
+      targetUserId: report.targetUserId.slice(0, 128),
+      targetUserName: report.targetUserName.slice(0, 80),
+      reason: report.reason,
+      details: report.details.slice(0, 800),
+      status: report.status,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function submitSupportTicketToFirestore(ticket: SupportTicket): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) return;
+  const path = `supportTickets/${ticket.id}`;
+  try {
+    await setDoc(doc(db, 'supportTickets', ticket.id), {
+      id: ticket.id,
+      userId: auth.currentUser.uid,
+      email: ticket.email.slice(0, 160),
+      category: ticket.category,
+      subject: ticket.subject.slice(0, 120),
+      message: ticket.message.slice(0, 1500),
+      status: ticket.status,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function blockUserInFirestore(
+  uid: string,
+  targetUserId: string,
+  targetUserName: string
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== uid || isFirestoreOffline()) return;
+  const safeTargetId = targetUserId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 96);
+  if (!safeTargetId) return;
+  const blockId = `${uid}_${safeTargetId}`;
+  try {
+    await setDoc(doc(db, 'blocks', blockId), {
+      id: blockId,
+      blockerId: uid,
+      blockedUserId: safeTargetId,
+      blockedUserName: targetUserName.slice(0, 80),
+      createdAt: serverTimestamp(),
+    });
+    await setDoc(
+      doc(db, 'users', uid),
+      { blockedUserIds: arrayUnion(safeTargetId) },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `blocks/${blockId}`);
+  }
+}
+
+export async function unblockUserInFirestore(uid: string, targetUserId: string): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== uid || isFirestoreOffline()) return;
+  const safeTargetId = targetUserId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 96);
+  if (!safeTargetId) return;
+  const blockId = `${uid}_${safeTargetId}`;
+  try {
+    await deleteDoc(doc(db, 'blocks', blockId)).catch(() => {});
+    await setDoc(
+      doc(db, 'users', uid),
+      { blockedUserIds: arrayRemove(safeTargetId) },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `blocks/${blockId}`);
+  }
+}
+
+export async function setAccountStatusInFirestore(
+  uid: string,
+  status: 'ACTIVE' | 'DEACTIVATED'
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== uid || isFirestoreOffline()) return;
+  const path = `users/${uid}`;
+  try {
+    await setDoc(
+      doc(db, 'users', uid),
+      {
+        accountStatus: status,
+        isDiscoverable: status === 'ACTIVE',
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteUserAccountDataInFirestore(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const uid = user.uid;
+  if (!isFirestoreOffline() && !user.isAnonymous) {
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'private', 'info')).catch(() => {});
+      await deleteDoc(doc(db, 'users', uid));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
+    }
+  }
+  await user.delete();
+}
+
+export async function fetchModerationQueueFromFirestore(): Promise<{
+  reports: UserReport[];
+  tickets: SupportTicket[];
+}> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) {
+    return { reports: [], tickets: [] };
+  }
+  const [reportsSnap, ticketsSnap] = await Promise.all([
+    getDocs(query(collection(db, 'reports'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
+    getDocs(query(collection(db, 'supportTickets'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
+  ]);
+
+  const toMillis = (val: any): number => {
+    if (typeof val === 'number') return val;
+    if (val && typeof val.toMillis === 'function') return val.toMillis();
+    return Date.now();
+  };
+
+  const reports: UserReport[] = [];
+  reportsSnap?.forEach((d) => {
+    const data = d.data() as any;
+    reports.push({
+      id: d.id,
+      reporterId: String(data.reporterId || ''),
+      reporterName: String(data.reporterName || 'Member'),
+      targetUserId: String(data.targetUserId || ''),
+      targetUserName: String(data.targetUserName || 'Profile'),
+      reason: data.reason || 'OTHER',
+      details: String(data.details || ''),
+      status: data.status || 'OPEN',
+      createdAt: toMillis(data.createdAt),
+    });
+  });
+
+  const tickets: SupportTicket[] = [];
+  ticketsSnap?.forEach((d) => {
+    const data = d.data() as any;
+    tickets.push({
+      id: d.id,
+      userId: String(data.userId || ''),
+      email: String(data.email || ''),
+      category: data.category || 'ACCOUNT',
+      subject: String(data.subject || ''),
+      message: String(data.message || ''),
+      status: data.status || 'OPEN',
+      createdAt: toMillis(data.createdAt),
+    });
+  });
+
+  return { reports, tickets };
+}
+
+export async function updateReportStatusInFirestore(
+  reportId: string,
+  status: UserReport['status'],
+  suspendTargetUserId?: string
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) return;
+  try {
+    await updateDoc(doc(db, 'reports', reportId), { status });
+    if (suspendTargetUserId && !/^\d+$/.test(suspendTargetUserId)) {
+      await setDoc(
+        doc(db, 'users', suspendTargetUserId),
+        { suspended: true, isDiscoverable: false },
+        { merge: true }
+      ).catch(() => {});
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `reports/${reportId}`);
+  }
+}
+
+export async function updateSupportTicketStatusInFirestore(
+  ticketId: string,
+  status: SupportTicket['status']
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) return;
+  try {
+    await updateDoc(doc(db, 'supportTickets', ticketId), { status });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `supportTickets/${ticketId}`);
+  }
+}
+
 

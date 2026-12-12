@@ -8,6 +8,7 @@ import { generateVenueVibe, findHangoutSpots, findRealtimeEvents, geocodeCity } 
 import { safeCopyToClipboard } from '../services/compat';
 import { Map as PigeonMap, Overlay } from 'pigeon-maps';
 import { AdSenseBanner } from './AdSenseBanner';
+import { SafeAvatar } from './ui/SafeAvatar';
 
 interface HangoutSpotsProps {
   venues: HangoutSpot[];
@@ -377,9 +378,9 @@ export const HangoutSpots: React.FC<HangoutSpotsProps> = ({ venues: initialVenue
             className="bg-white rounded-[24px] overflow-hidden shadow-xs border border-slate-100 group relative transition-transform duration-300 hover:scale-[1.01]"
           >
             <div className="h-32 relative overflow-hidden">
-               <img 
-                 src={venue.photoUrl} 
-                 alt={venue.name} 
+               <SafeAvatar
+                 src={venue.photoUrl}
+                 name={venue.name}
                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                />
                <div className="absolute inset-0 bg-gradient-to-t from-black/75 to-transparent"></div>
@@ -419,7 +420,7 @@ export const HangoutSpots: React.FC<HangoutSpotsProps> = ({ venues: initialVenue
               {venueVibes[venue.id] ? (
                  <div className="bg-indigo-50 border border-indigo-100 p-3.5 rounded-2xl animate-fade-in space-y-2">
                     <p className="text-[10px] text-indigo-500 font-bold uppercase tracking-wider flex items-center gap-1">
-                      <Sparkles size={12} fill="currentColor" /> Gemini Vibe Check
+                      <Sparkles size={12} fill="currentColor" /> AI-Assisted Venue Vibe
                     </p>
                     <p className="text-xs text-indigo-950 leading-relaxed font-semibold">{venueVibes[venue.id]}</p>
                     <button 

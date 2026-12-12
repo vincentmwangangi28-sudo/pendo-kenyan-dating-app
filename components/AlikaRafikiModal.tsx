@@ -48,16 +48,11 @@ export const AlikaRafikiModal: React.FC<AlikaRafikiModalProps> = ({
     }
   ];
 
-  const handleShareToWhatsApp = (message: string) => {
-    const encoded = encodeURIComponent(message);
-    const whatsappUrl = `https://api.whatsapp.com/send?text=${encoded}`;
-    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-    
-    // Reward user with boost/trust points on sharing
+  const handleWhatsAppShareClick = () => {
     if (!hasShared) {
       setHasShared(true);
       if (onRewardEarned) {
-        onRewardEarned('TRUST');
+        onRewardEarned('BOOST');
       }
     }
   };
@@ -70,7 +65,7 @@ export const AlikaRafikiModal: React.FC<AlikaRafikiModalProps> = ({
       if (!hasShared) {
         setHasShared(true);
         if (onRewardEarned) {
-          onRewardEarned('TRUST');
+          onRewardEarned('BOOST');
         }
       }
     }
@@ -83,6 +78,7 @@ export const AlikaRafikiModal: React.FC<AlikaRafikiModalProps> = ({
         {/* Header Bar */}
         <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white p-5 relative">
           <button
+            type="button"
             onClick={onClose}
             className="absolute top-4 right-4 p-2 rounded-full bg-black/20 hover:bg-black/30 text-white transition-colors cursor-pointer"
             aria-label="Close Modal"
@@ -92,25 +88,25 @@ export const AlikaRafikiModal: React.FC<AlikaRafikiModalProps> = ({
 
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-[10px] font-black uppercase tracking-wider text-emerald-100 mb-2">
             <Users size={12} />
-            <span>Alika Rafiki · Viral Referral Program</span>
+            <span>Alika Rafiki · Community Invite</span>
           </div>
 
           <h2 className="text-xl font-extrabold tracking-tight">
             Invite Friends on WhatsApp 🇰🇪
           </h2>
           <p className="text-xs text-emerald-100 mt-1 leading-snug">
-            Help grow Kenya's most authentic dating community and earn <strong className="text-amber-200">+10 Trust Points</strong> and priority matching!
+            Help grow Kenya&apos;s authentic dating community and unlock a <strong className="text-amber-200">Free 24-Hour Profile Boost</strong>!
           </p>
 
           {/* Reward Badges */}
           <div className="flex items-center gap-2 mt-3 pt-3 border-t border-white/15">
             <div className="flex items-center gap-1 text-[11px] font-bold bg-white/15 px-2.5 py-1 rounded-lg">
-              <ShieldCheck size={13} className="text-emerald-200" />
-              <span>+10 Trust Score</span>
+              <Zap size={13} className="text-amber-300" />
+              <span>Free 24h Profile Boost</span>
             </div>
             <div className="flex items-center gap-1 text-[11px] font-bold bg-white/15 px-2.5 py-1 rounded-lg">
-              <Zap size={13} className="text-amber-300" />
-              <span>Free Profile Boost</span>
+              <ShieldCheck size={13} className="text-emerald-200" />
+              <span>Priority Discovery</span>
             </div>
           </div>
         </div>
@@ -120,7 +116,7 @@ export const AlikaRafikiModal: React.FC<AlikaRafikiModalProps> = ({
           {hasShared && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center gap-2.5 text-emerald-800 text-xs font-semibold animate-fade-in">
               <Sparkles size={18} className="text-emerald-600 shrink-0" />
-              <span>Asante sana! Your referral bonus points have been credited to your Pendo profile.</span>
+              <span>Asante sana! Your Free 24-Hour Referral Profile Boost is active.</span>
             </div>
           )}
 
@@ -142,19 +138,21 @@ export const AlikaRafikiModal: React.FC<AlikaRafikiModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleShareToWhatsApp(opt.message)}
-                    className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer"
+                  <a
+                    href={`https://api.whatsapp.com/send?text=${encodeURIComponent(opt.message)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={handleWhatsAppShareClick}
+                    className="flex-1 min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer"
                   >
                     <Share2 size={13} />
                     <span>Share on WhatsApp</span>
-                  </button>
+                  </a>
 
                   <button
                     type="button"
                     onClick={() => handleCopy(opt.message, idx)}
-                    className="py-2 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs flex items-center justify-center gap-1 transition-all cursor-pointer"
+                    className="min-h-[40px] py-2 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs flex items-center justify-center gap-1 transition-all cursor-pointer"
                     title="Copy message text"
                   >
                     {copiedIndex === idx ? (

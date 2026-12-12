@@ -21,8 +21,26 @@ import {
   getUserNotifications,
   markUserNotificationsRead,
   savePushSubscription,
+  saveSafetyCheckin,
+  createUserReport,
+  listUserReports,
+  updateUserReportStatus,
+  createSupportTicket,
+  listSupportTickets,
+  updateSupportTicketStatus,
 } from "./src/db/ledger.ts";
-import { AppNotification, AppView } from "./types.ts";
+import {
+  applyStrictCorsHeaders,
+  createRateLimiter,
+  parseAdultAge,
+  validateGeminiRequestBody,
+  validateReportPayload,
+  validateSafetyCheckinPayload,
+  validateSupportPayload,
+  VALID_REPORT_STATUSES,
+  VALID_SUPPORT_STATUSES,
+} from "./src/lib/backendSecurity.ts";
+import { AppNotification, AppView, SupportTicket, UserReport } from "./types.ts";
 
 async function startServer() {
   const app = express();
@@ -141,32 +159,26 @@ async function startServer() {
       res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
     }
 
-    const origin = req.headers.origin;
-    if (origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-    } else {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-    }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, PATCH, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'X-Requested-With, Content-Type, Authorization');
-    if (req.method === 'OPTIONS') {
-      return res.sendStatus(200);
+    if (applyStrictCorsHeaders(req, res)) {
+      return;
     }
     next();
   });
 
   app.use(express.json({ limit: '10mb' })); // Increase JSON limit to allow base64 images
 
-  // Render Zero-Downtime Health Check Endpoint
-  app.get("/api/health", (req, res) => {
+  const geminiRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 45, label: 'Gemini AI' });
+  const moderationRateLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 15, label: 'Moderation & Support' });
+
+  // Zero-Downtime Health Check Endpoint
+  app.get("/api/health", (_req, res) => {
+    const platform = process.env.VERCEL ? "vercel" : process.env.RENDER ? "render" : "node";
     res.status(200).json({
       status: "ok",
       service: "Pendo Dating Kenya API",
-      platform: process.env.RENDER ? "render" : "node",
-      renderService: process.env.RENDER_SERVICE_NAME || "pendo-kenya-dating",
-      renderServiceId: "srv-dbq6rflg1s2s739lb230",
-      externalUrl: process.env.RENDER_EXTERNAL_URL || "https://www.pendo.website",
-      commit: process.env.RENDER_GIT_COMMIT || "latest",
+      platform,
+      domain: "www.pendo.website",
+      commit: process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || "latest",
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     });
@@ -205,11 +217,15 @@ async function startServer() {
       if (!eventId || !userId) {
         return res.status(400).json({ error: "eventId and userId are required." });
       }
+      const ageCheck = parseAdultAge(userAge);
+      if ('error' in ageCheck) {
+        return res.status(ageCheck.status).json({ error: ageCheck.error });
+      }
       const result = await toggleVibeMeetupRsvp({
         eventId: String(eventId),
         userId: String(userId),
-        userName: String(userName || "Pendo Member"),
-        userAge: Number(userAge) || 18,
+        userName: String(userName || "Pendo Member").slice(0, 80),
+        userAge: ageCheck.age,
         userTrustScore: Number(userTrustScore) || 0,
       });
 
@@ -291,19 +307,74 @@ async function startServer() {
   });
 
   // Live Date Safety Check-In Endpoint
-  app.post("/api/safety/checkin", async (req, res) => {
+  app.post("/api/safety/checkin", moderationRateLimiter, async (req, res) => {
     try {
-      const checkin = req.body || {};
+      const check = validateSafetyCheckinPayload(req.body);
+      if ('error' in check) {
+        return res.status(check.status).json({ error: check.error });
+      }
+      const saved = saveSafetyCheckin(check.checkin);
       return res.json({
         success: true,
-        checkinId: checkin.id || `chk_${Date.now()}`,
-        status: "ACTIVE",
+        checkinId: saved.id,
+        status: saved.status,
         message: "Live Date Safety Check-In registered with Pendo Ngao.",
         timestamp: new Date().toISOString(),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || "Failed to register safety check-in" });
     }
+  });
+
+  // Safety Moderation Reports & Support Tickets
+  app.post("/api/reports", moderationRateLimiter, (req, res) => {
+    const check = validateReportPayload(req.body);
+    if ('error' in check) {
+      return res.status(check.status).json({ error: check.error });
+    }
+    const report = createUserReport(check.report);
+    return res.status(201).json({ success: true, report });
+  });
+
+  app.get("/api/reports", requireVincentAdmin, (_req: AuthRequest, res) => {
+    return res.json({ reports: listUserReports() });
+  });
+
+  app.patch("/api/reports/:id", requireVincentAdmin, (req: AuthRequest, res) => {
+    const status = String(req.body?.status || '') as UserReport['status'];
+    if (!VALID_REPORT_STATUSES.has(status)) {
+      return res.status(400).json({ error: "Invalid report status." });
+    }
+    const updated = updateUserReportStatus(String(req.params.id), status);
+    if (!updated) {
+      return res.status(404).json({ error: "Report not found." });
+    }
+    return res.json({ success: true, report: updated });
+  });
+
+  app.post("/api/support", moderationRateLimiter, (req, res) => {
+    const check = validateSupportPayload(req.body);
+    if ('error' in check) {
+      return res.status(check.status).json({ error: check.error });
+    }
+    const ticket = createSupportTicket(check.ticket);
+    return res.status(201).json({ success: true, ticket });
+  });
+
+  app.get("/api/support", requireVincentAdmin, (_req: AuthRequest, res) => {
+    return res.json({ tickets: listSupportTickets() });
+  });
+
+  app.patch("/api/support/:id", requireVincentAdmin, (req: AuthRequest, res) => {
+    const status = String(req.body?.status || '') as SupportTicket['status'];
+    if (!VALID_SUPPORT_STATUSES.has(status)) {
+      return res.status(400).json({ error: "Invalid support ticket status." });
+    }
+    const updated = updateSupportTicketStatus(String(req.params.id), status);
+    if (!updated) {
+      return res.status(404).json({ error: "Support ticket not found." });
+    }
+    return res.json({ success: true, ticket: updated });
   });
 
   // Google Search Console Verification File
@@ -593,18 +664,21 @@ async function startServer() {
     }
   });
 
-  app.post("/api/gemini/call", async (req, res) => {
+  app.post("/api/gemini/call", geminiRateLimiter, async (req, res) => {
     try {
-      const { action, args = [] } = req.body;
-      if (!action || typeof (geminiServer as any)[action] !== "function") {
-        return res.status(400).json({ error: `Unknown action: ${action}` });
+      const check = validateGeminiRequestBody(req.body);
+      if ('error' in check) {
+        return res.status(check.status).json({ error: check.error });
       }
-
-      const result = await (geminiServer as any)[action](...args);
+      const fn = (geminiServer as Record<string, unknown>)[check.action];
+      if (typeof fn !== "function") {
+        return res.status(400).json({ error: `Unknown action: ${check.action}` });
+      }
+      const result = await fn(...check.args);
       res.json({ result });
     } catch (error: any) {
       console.error(`Error executing Gemini action ${req.body?.action}:`, error);
-      res.status(500).json({ error: error.message || "Internal server error" });
+      res.status(500).json({ error: "Unable to process AI request right now." });
     }
   });
 

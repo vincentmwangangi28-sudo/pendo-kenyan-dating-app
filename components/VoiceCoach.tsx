@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, PhoneOff, Volume2, Loader2, Sparkles, X, MessageSquare, Send } from 'lucide-react';
 import { generateVoiceCoachResponse, generateSpeech } from '../services/geminiService';
+import { decodeGeminiSpeechToAudioBuffer } from '../services/mediaUtils';
 
 interface VoiceCoachProps {
     onClose: () => void;
@@ -146,15 +147,7 @@ export const VoiceCoach: React.FC<VoiceCoachProps> = ({ onClose }) => {
                 await ctx.resume();
             }
 
-            // Decode base64
-            const binaryString = atob(base64Audio);
-            const len = binaryString.length;
-            const bytes = new Uint8Array(len);
-            for (let i = 0; i < len; i++) {
-                bytes[i] = binaryString.charCodeAt(i);
-            }
-
-            const audioBuffer = await ctx.decodeAudioData(bytes.buffer);
+            const audioBuffer = await decodeGeminiSpeechToAudioBuffer(ctx, base64Audio);
             
             // Stop any playing sound
             if (audioSourceRef.current) {

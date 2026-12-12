@@ -1,5 +1,14 @@
-import { GoogleGenAI, Modality, Type } from "@google/genai";
+import { GoogleGenAI, Modality, Type, ThinkingLevel } from "@google/genai";
 import type { UserProfile, MatchProfile, HangoutSpot } from "../types.ts";
+
+function clipStr(value: unknown, maxLen = 600): string {
+  return String(value ?? "").trim().slice(0, maxLen);
+}
+
+function clipArr(value: unknown, maxItems = 12, maxItemLen = 60): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, maxItems).map((item) => clipStr(item, maxItemLen)).filter(Boolean);
+}
 
 let _aiClient: GoogleGenAI | null = null;
 function getAiClient(): GoogleGenAI {
@@ -16,20 +25,42 @@ function getAiClient(): GoogleGenAI {
   return _aiClient;
 }
 
+let _ttsAiClient: GoogleGenAI | null = null;
+function getTtsAiClient(): GoogleGenAI {
+  if (!_ttsAiClient) {
+    _ttsAiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY || process.env.API_KEY,
+      apiVersion: "v1beta",
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        }
+      }
+    });
+  }
+  return _ttsAiClient;
+}
+
 const ai = {
   get models() {
     return getAiClient().models;
   },
 };
 
-// Models Configuration
-const SEARCH_MODEL = "gemini-3.5-flash";
-const MAPS_MODEL = "gemini-3.5-flash";
-const IMAGE_MODEL = "gemini-3.1-flash-image";
-const FAST_MODEL = "gemini-3.1-flash-lite";
-const THINKING_MODEL = "gemini-3.1-pro-preview";
-const TTS_MODEL = "gemini-3.1-flash-tts-preview";
-const VISION_MODEL = "gemini-3.1-flash-image";
+const ttsAi = {
+  get models() {
+    return getTtsAiClient().models;
+  },
+};
+
+// Models Configuration (Active @google/genai v3+ series)
+const SEARCH_MODEL = "gemini-4-hydrogen";
+const MAPS_MODEL = "gemini-4-hydrogen";
+const IMAGE_MODEL = "gemini-3.1-flash-lite-image";
+const FAST_MODEL = "gemini-4-hydrogen";
+const THINKING_MODEL = "gemini-4-hydrogen";
+const TTS_MODEL = "gemini-3.8-flash-lite-tts";
+const VISION_MODEL = "gemini-4-hydrogen";
 
 /**
  * Generates horoscope compatibility reading.
@@ -156,10 +187,12 @@ export const generateIcebreaker = async (match: MatchProfile, userInterests: str
  */
 export const analyzeCompatibility = async (user: UserProfile, match: MatchProfile): Promise<string> => {
   try {
+    const safeUserInterests = clipArr(user?.interests).join(", ");
+    const safeMatchInterests = clipArr(match?.interests).join(", ");
     const prompt = `
       Analyze compatibility between:
-      Me: ${user.name}, Age ${user.age}, Likes: ${user.interests.join(", ")}. Bio: ${user.bio}.
-      Match: ${match.name}, Age ${match.age}, Likes: ${match.interests.join(", ")}. Bio: ${match.bio}.
+      Me: ${clipStr(user?.name, 80)}, Age ${Number(user?.age) || 18}, Likes: ${safeUserInterests}. Bio: ${clipStr(user?.bio, 400)}.
+      Match: ${clipStr(match?.name, 80)}, Age ${Number(match?.age) || 18}, Likes: ${safeMatchInterests}. Bio: ${clipStr(match?.bio, 400)}.
       
       Give me a "Vibe Check" result. Be brief, fun, and highlight why we might click.
       Mention specific shared interests. Max 40 words.
@@ -169,7 +202,7 @@ export const analyzeCompatibility = async (user: UserProfile, match: MatchProfil
       model: THINKING_MODEL,
       contents: prompt,
       config: {
-        thinkingConfig: { thinkingBudget: 1024 },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
       }
     });
 
@@ -374,24 +407,26 @@ export const findRealtimeEvents = async (lat: number, lng: number): Promise<any[
 /**
  * Generates an image for a group.
  */
-export const generateGroupImage = async (prompt: string, size: '1K'|'2K'|'4K' = '1K'): Promise<string | null> => {
+export const generateGroupImage = async (prompt: string, _size: '1K'|'2K'|'4K' = '1K'): Promise<string | null> => {
   try {
+    const safePrompt = clipStr(prompt, 300);
+    if (!safePrompt) return null;
     const response = await ai.models.generateContent({
         model: IMAGE_MODEL,
         contents: {
-            parts: [{ text: `A photorealistic image of: ${prompt}, set in Kenya.` }]
+            parts: [{ text: `A photorealistic image of: ${safePrompt}, set in Kenya.` }]
         },
         config: {
             imageConfig: {
                 aspectRatio: "16:9",
-                imageSize: size
             }
         }
     });
 
     for (const part of response.candidates?.[0]?.content?.parts || []) {
-        if (part.inlineData) {
-            return `data:image/png;base64,${part.inlineData.data}`;
+        if ((part as any).thought) continue;
+        if (part.inlineData?.data) {
+            return `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
         }
     }
     return null;
@@ -406,9 +441,11 @@ export const generateGroupImage = async (prompt: string, size: '1K'|'2K'|'4K' = 
  */
 export const generateSpeech = async (text: string): Promise<string | null> => {
     try {
-        const response = await ai.models.generateContent({
+        const safeText = clipStr(text, 800);
+        if (!safeText) return null;
+        const response = await ttsAi.models.generateContent({
             model: TTS_MODEL,
-            contents: { parts: [{ text }] },
+            contents: { parts: [{ text: safeText }] },
             config: {
                 responseModalities: [Modality.AUDIO],
                 speechConfig: {
@@ -430,8 +467,10 @@ export const generateSpeech = async (text: string): Promise<string | null> => {
  */
 export const explainMessage = async (message: string): Promise<string> => {
   try {
+    const safeMessage = clipStr(message, 600);
+    if (!safeMessage) return "Translation unavailable.";
     const prompt = `
-      Explain/Translate this Kenyan dating message: "${message}".
+      Explain/Translate this Kenyan dating message: "${safeMessage}".
       Keep it short (under 20 words).
     `;
 
@@ -451,8 +490,12 @@ export const explainMessage = async (message: string): Promise<string> => {
  */
 export const verifyPhotoGesture = async (imageBase64: string, gesture: string): Promise<boolean> => {
   try {
-    const prompt = `Is the person doing a "${gesture}" gesture? Answer YES or NO.`;
-    const cleanBase64 = imageBase64.replace(/^data:image\/(png|jpeg|jpg|webp);base64,/, '');
+    const safeGesture = clipStr(gesture, 120);
+    const cleanBase64 = String(imageBase64 || "").replace(/^data:image\/(png|jpeg|jpg|webp);base64,/, '');
+    if (!cleanBase64 || cleanBase64.length > 6_000_000 || !safeGesture) {
+      return false;
+    }
+    const prompt = `Is the person doing a "${safeGesture}" gesture? Answer YES or NO.`;
 
     const response = await ai.models.generateContent({
       model: VISION_MODEL,

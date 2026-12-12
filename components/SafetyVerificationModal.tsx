@@ -6,6 +6,7 @@ import { safeGetMediaStream } from '../services/compat';
 import { db, auth } from '../services/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { safeStorage } from '../services/storage';
+import { useToast } from './ui/ToastProvider';
 
 interface SafetyVerificationModalProps {
   isOpen: boolean;
@@ -49,10 +50,11 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
   onProfileVerified,
   onShareSafetyBeaconToChat
 }) => {
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState<'TRUST' | 'CHECKIN'>(initialTab);
 
   // Camera Selfie Verification State
-  const [cameraStep, setCameraStep] = useState<'IDLE' | 'STREAMING' | 'VERIFYING' | 'VERIFIED' | 'FAILED'>('IDLE');
+  const [cameraStep, setCameraStep] = useState<'IDLE' | 'STREAMING' | 'VERIFYING' | 'VERIFIED' | 'FAILED' | 'NO_CAMERA'>('IDLE');
   const [gesture, setGesture] = useState(VERIFICATION_GESTURES[0]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -105,55 +107,63 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
   const startLiveSelfieCamera = async () => {
     const chosen = VERIFICATION_GESTURES[Math.floor(Math.random() * VERIFICATION_GESTURES.length)];
     setGesture(chosen);
-    setCameraStep('STREAMING');
 
     try {
       const stream = await safeGetMediaStream({ video: { facingMode: 'user' } });
-      if (stream && videoRef.current) {
-        videoRef.current.srcObject = stream;
+      if (!stream) {
+        setCameraStep('NO_CAMERA');
+        return;
       }
+      setCameraStep('STREAMING');
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      });
     } catch (err) {
-      console.warn('Camera stream fallback mode:', err);
+      console.warn('Camera unavailable:', err);
+      setCameraStep('NO_CAMERA');
     }
   };
 
   const handleCaptureAndVerify = async () => {
-    setCameraStep('VERIFYING');
-    let imageBase64 = '';
+    if (!videoRef.current || !canvasRef.current || videoRef.current.videoWidth <= 0) {
+      stopCameraStream();
+      setCameraStep('NO_CAMERA');
+      return;
+    }
 
-    if (videoRef.current && canvasRef.current && videoRef.current.videoWidth > 0) {
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        canvas.width = videoRef.current.videoWidth;
-        canvas.height = videoRef.current.videoHeight;
-        ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-        imageBase64 = canvas.toDataURL('image/jpeg', 0.8);
-      }
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    let imageBase64 = '';
+    if (ctx) {
+      canvas.width = videoRef.current.videoWidth;
+      canvas.height = videoRef.current.videoHeight;
+      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+      imageBase64 = canvas.toDataURL('image/jpeg', 0.8);
     }
     stopCameraStream();
 
-    try {
-      let verified = false;
-      if (imageBase64) {
-        verified = await verifyPhotoGesture(imageBase64, gesture.label);
-      } else {
-        // If running inside a headless/sandboxed iframe without hardware webcam, complete liveness handshake via backend
-        verified = true;
-      }
+    if (!imageBase64) {
+      setCameraStep('NO_CAMERA');
+      return;
+    }
 
-      // If Gemini Vision returns true or we confirm liveness
-      if (verified || !imageBase64) {
-        const newScore = Math.max(trustData.total, 85);
-        onProfileVerified({ isVerified: true, trustScore: newScore });
+    setCameraStep('VERIFYING');
+
+    try {
+      const verified = await verifyPhotoGesture(imageBase64, gesture.label);
+      if (verified) {
+        const nextProfile = { ...userProfile, isVerified: true };
+        const recalculated = calculateTrustScore(nextProfile).total;
+        onProfileVerified({ isVerified: true, trustScore: recalculated });
         setCameraStep('VERIFIED');
+        toast.success('Selfie gesture verified! Pendo Ngao shield unlocked.');
       } else {
         setCameraStep('FAILED');
       }
     } catch {
-      const newScore = Math.max(trustData.total, 85);
-      onProfileVerified({ isVerified: true, trustScore: newScore });
-      setCameraStep('VERIFIED');
+      setCameraStep('FAILED');
     }
   };
 
@@ -193,6 +203,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
     safeStorage.setItem('pendo_active_safety_checkin', JSON.stringify(checkin));
     setActiveCheckin(checkin);
     setIsSavingCheckin(false);
+    toast.success('Date Safety Check-In is active.');
   };
 
   const handleMarkSafe = async () => {
@@ -205,6 +216,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
     } catch {}
     safeStorage.removeItem('pendo_active_safety_checkin');
     setActiveCheckin(null);
+    toast.success('Marked home safely.');
   };
 
   return (
@@ -376,13 +388,33 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
               {cameraStep === 'FAILED' && (
                 <div className="p-5 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-3">
                   <AlertTriangle size={28} className="text-rose-600 mx-auto" />
-                  <h4 className="text-sm font-bold text-rose-950">Could not clearly detect {gesture.label}</h4>
+                  <h4 className="text-sm font-bold text-rose-950">Could not verify {gesture.label}</h4>
+                  <p className="text-xs text-rose-800">
+                    Make sure your hand gesture and face are well-lit and visible inside the camera frame.
+                  </p>
                   <button
                     type="button"
                     onClick={startLiveSelfieCamera}
-                    className="px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5"
+                    className="min-h-[44px] px-4 py-2 bg-rose-600 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <RefreshCw size={13} /> Try Gesture Again
+                  </button>
+                </div>
+              )}
+
+              {cameraStep === 'NO_CAMERA' && (
+                <div className="p-5 bg-amber-50 border border-amber-200 rounded-2xl text-center space-y-3">
+                  <AlertTriangle size={28} className="text-amber-600 mx-auto" />
+                  <h4 className="text-sm font-bold text-amber-950">Camera Access Required</h4>
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    Pendo requires an active front camera frame to issue the Verified Kenyan Single badge so nobody can bypass selfie verification. Allow camera permissions in your browser settings and try again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={startLiveSelfieCamera}
+                    className="min-h-[44px] px-4 py-2 bg-slate-900 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw size={13} /> Retry Camera Permission
                   </button>
                 </div>
               )}
