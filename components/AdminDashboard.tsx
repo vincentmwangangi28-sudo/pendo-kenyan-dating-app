@@ -21,19 +21,68 @@ import {
   ShieldAlert,
   LifeBuoy,
   Ban,
+  Users,
+  Activity,
+  UserCheck,
+  UserX,
+  Eye,
+  FileText,
+  BarChart3,
+  HeartPulse,
+  Download,
+  Play,
+  Sliders,
+  BellRing,
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   auth,
   db,
   fetchModerationQueueFromFirestore,
+  resolveVerificationImageUrl,
   updateReportStatusInFirestore,
   updateSupportTicketStatusInFirestore,
 } from '../services/firebase';
+import {
+  adminSetUserSuspended,
+  fetchAdminControlCenterData,
+  reviewNgaoVerificationRequest,
+} from '../services/pendoDataService';
+import {
+  decideModerationAppeal,
+  decideModerationFlag,
+  downloadAdminAnalyticsCsv,
+  fetchAdminAiMetricsAndConfig,
+  fetchAdminAnalyticsSummary,
+  fetchAdminHealthReport,
+  fetchAdminJobsState,
+  fetchAdminModerationAndAppeals,
+  fetchAdminNotificationDeliveries,
+  saveAdminAiConfig,
+  triggerAdminJobRun,
+  triggerAdminNotificationRetry,
+} from '../services/stage3Service';
 import { safeStorage } from '../services/storage';
 import { ADMIN_DISPLAY_NAME, ADMIN_EMAIL, AuthLikeUser, isVincentAdminUser } from '../src/lib/adminAuth';
 import { useToast } from './ui/ToastProvider';
-import type { SupportTicket, UserReport } from '../types';
+import type {
+  AdminAuditLog,
+  AiConfigSettings,
+  AnalyticsSummaryReport,
+  CircleCommunity,
+  JobExecutionRecord,
+  JobName,
+  ModerationAppeal,
+  ModerationDecisionLog,
+  ModerationFlag,
+  NotificationDeliveryRecord,
+  SupportTicket,
+  SystemErrorLog,
+  SystemHealthReport,
+  UserProfile,
+  UserReport,
+  VerificationRequest,
+} from '../types';
 import {
   CANONICAL_URLS,
   LEGACY_REDIRECT_MAP,
@@ -51,7 +100,15 @@ interface AdminDashboardProps {
   onSignOut: () => void;
 }
 
-type AdminTab = 'GOOGLE_SEO' | 'APP_STORES' | 'CHECKLIST' | 'MODERATION';
+type AdminTab =
+  | 'GOOGLE_SEO'
+  | 'APP_STORES'
+  | 'CHECKLIST'
+  | 'MODERATION'
+  | 'USERS_VERIF'
+  | 'CIRCLES_SYSTEM'
+  | 'ANALYTICS'
+  | 'AUTOMATION_HEALTH';
 type StoreFeeFilter = 'ALL' | 'FREE' | 'PAID';
 
 interface SeoAuditCheck {
@@ -253,6 +310,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [moderationLoading, setModerationLoading] = useState(false);
   const [reportsQueue, setReportsQueue] = useState<UserReport[]>([]);
   const [ticketsQueue, setTicketsQueue] = useState<SupportTicket[]>([]);
+
+  const [controlLoading, setControlLoading] = useState(false);
+  const [adminUsers, setAdminUsers] = useState<(UserProfile & { uid: string })[]>([]);
+  const [verifRequests, setVerifRequests] = useState<VerificationRequest[]>([]);
+  const [verifResolvedUrls, setVerifResolvedUrls] = useState<Record<string, string>>({});
+  const [verifReasons, setVerifReasons] = useState<Record<string, string>>({});
+  const [reviewingReqId, setReviewingReqId] = useState<string | null>(null);
+  const [suspendingUid, setSuspendingUid] = useState<string | null>(null);
+  const [adminCircles, setAdminCircles] = useState<CircleCommunity[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [systemErrors, setSystemErrors] = useState<SystemErrorLog[]>([]);
+  const [controlCounts, setControlCounts] = useState({
+    totalUsers: 0,
+    verifiedUsers: 0,
+    suspendedUsers: 0,
+    activeMatches: 0,
+    totalCircles: 0,
+    pendingVerifications: 0,
+  });
+  const [userSearchTerm, setUserSearchTerm] = useState('');
+
+  // Stage 3: AI Advisory Triage, Appeals, Analytics, Health, AI Config, Jobs & Notifications
+  const [aiFlags, setAiFlags] = useState<ModerationFlag[]>([]);
+  const [appealsQueue, setAppealsQueue] = useState<ModerationAppeal[]>([]);
+  const [decisionLogs, setDecisionLogs] = useState<ModerationDecisionLog[]>([]);
+  const [flagReasons, setFlagReasons] = useState<Record<string, string>>({});
+  const [appealNotes, setAppealNotes] = useState<Record<string, string>>({});
+  const [decidingId, setDecidingId] = useState<string | null>(null);
+
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
+  const [analyticsDateFilter, setAnalyticsDateFilter] = useState('');
+  const [analyticsReport, setAnalyticsReport] = useState<AnalyticsSummaryReport | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+
+  const [healthReport, setHealthReport] = useState<SystemHealthReport | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiConfigSettings | null>(null);
+  const [aiMetrics, setAiMetrics] = useState<AnalyticsSummaryReport['aiMetrics'] | null>(null);
+  const [savingAiConfig, setSavingAiConfig] = useState(false);
+  const [scheduledJobs, setScheduledJobs] = useState<Array<{ jobName: JobName; scheduleCron: string; description: string }>>([]);
+  const [jobExecutions, setJobExecutions] = useState<JobExecutionRecord[]>([]);
+  const [runningJobName, setRunningJobName] = useState<JobName | null>(null);
+  const [notificationDeliveries, setNotificationDeliveries] = useState<NotificationDeliveryRecord[]>([]);
+  const [retryingDeliveries, setRetryingDeliveries] = useState(false);
 
   const sitemapXml = useMemo(() => generateSitemapXml(), []);
   const sitemapIndexXml = useMemo(() => generateSitemapIndexXml(), []);
@@ -463,10 +564,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       const token = auth.currentUser ? await auth.currentUser.getIdToken() : '';
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-      const [reportsRes, ticketsRes, fbData] = await Promise.all([
+      const [reportsRes, ticketsRes, fbData, stage3Mod] = await Promise.all([
         fetch('/api/reports', { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch('/api/support', { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetchModerationQueueFromFirestore().catch(() => ({ reports: [] as UserReport[], tickets: [] as SupportTicket[] })),
+        fetchAdminModerationAndAppeals().catch(() => ({ flags: [] as ModerationFlag[], appeals: [] as ModerationAppeal[], decisions: [] as ModerationDecisionLog[] })),
       ]);
 
       const mergedReportsMap = new Map<string, UserReport>();
@@ -480,6 +582,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       setReportsQueue(Array.from(mergedReportsMap.values()).sort((a, b) => b.createdAt - a.createdAt));
       setTicketsQueue(Array.from(mergedTicketsMap.values()).sort((a, b) => b.createdAt - a.createdAt));
+      setAiFlags(stage3Mod.flags);
+      setAppealsQueue(stage3Mod.appeals);
+      setDecisionLogs(stage3Mod.decisions);
     } catch (err: any) {
       toast.error(err?.message || 'Unable to load moderation queue.');
     } finally {
@@ -487,11 +592,177 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const loadAnalyticsTab = async (period: 'DAILY' | 'WEEKLY' | 'MONTHLY' = analyticsPeriod) => {
+    setAnalyticsLoading(true);
+    try {
+      const report = await fetchAdminAnalyticsSummary(period);
+      setAnalyticsReport(report);
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to load server analytics summary.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  };
+
+  const loadAutomationAndHealthTab = async () => {
+    setHealthLoading(true);
+    try {
+      const [health, aiState, jobsState, deliveries, ctrl] = await Promise.all([
+        fetchAdminHealthReport().catch(() => null),
+        fetchAdminAiMetricsAndConfig().catch(() => null),
+        fetchAdminJobsState().catch(() => null),
+        fetchAdminNotificationDeliveries().catch(() => [] as NotificationDeliveryRecord[]),
+        fetchAdminControlCenterData().catch(() => null),
+      ]);
+      if (health) setHealthReport(health);
+      if (aiState) {
+        setAiConfig(aiState.config);
+        setAiMetrics(aiState.metrics);
+      }
+      if (jobsState) {
+        setScheduledJobs(jobsState.jobs);
+        setJobExecutions(jobsState.executions);
+      }
+      setNotificationDeliveries(deliveries);
+      if (ctrl) setSystemErrors(ctrl.systemErrors);
+    } finally {
+      setHealthLoading(false);
+    }
+  };
+
+  const loadControlCenter = async () => {
+    setControlLoading(true);
+    try {
+      const data = await fetchAdminControlCenterData();
+      setAdminUsers(data.users);
+      setVerifRequests(data.verificationRequests);
+      setAdminCircles(data.circles);
+      setAuditLogs(data.auditLogs);
+      setSystemErrors(data.systemErrors);
+      setControlCounts(data.counts);
+
+      // Resolve Firebase Storage URLs for verification selfies when available
+      const pathsToResolve = data.verificationRequests.filter((r) => r.selfieStoragePath && !verifResolvedUrls[r.id]);
+      if (pathsToResolve.length > 0) {
+        const pairs = await Promise.all(
+          pathsToResolve.map(async (r) => {
+            const url = await resolveVerificationImageUrl(r.selfieStoragePath).catch(() => null);
+            return [r.id, url] as const;
+          })
+        );
+        setVerifResolvedUrls((prev) => {
+          const next = { ...prev };
+          for (const [id, url] of pairs) {
+            if (url) next[id] = url;
+          }
+          return next;
+        });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to load admin control center data.');
+    } finally {
+      setControlLoading(false);
+    }
+  };
+
   useEffect(() => {
-    if (isAuthorized && activeTab === 'MODERATION') {
+    if (!isAuthorized) return;
+    if (activeTab === 'MODERATION') {
       loadModerationQueue();
+    } else if (activeTab === 'USERS_VERIF' || activeTab === 'CIRCLES_SYSTEM') {
+      loadControlCenter();
+    } else if (activeTab === 'ANALYTICS') {
+      loadAnalyticsTab(analyticsPeriod);
+    } else if (activeTab === 'AUTOMATION_HEALTH') {
+      loadAutomationAndHealthTab();
     }
   }, [isAuthorized, activeTab]);
+
+  const handleReviewVerification = async (
+    req: VerificationRequest,
+    decision: 'APPROVED' | 'REJECTED'
+  ) => {
+    if (reviewingReqId) return;
+    const reason = (verifReasons[req.id] || '').trim() || (
+      decision === 'APPROVED' ? 'Verified by Pendo Admin.' : 'Please submit a clear well-lit selfie.'
+    );
+    setReviewingReqId(req.id);
+    try {
+      await reviewNgaoVerificationRequest({
+        requestId: req.id,
+        targetUserId: req.userId,
+        decision,
+        reason,
+        adminUid: authUser?.uid || auth.currentUser?.uid || 'admin',
+        adminEmail: authUser?.email || ADMIN_EMAIL,
+      });
+      setVerifRequests((prev) =>
+        prev.map((item) =>
+          item.id === req.id
+            ? { ...item, status: decision, reviewerReason: reason, reviewedAt: Date.now() }
+            : item
+        )
+      );
+      setAdminUsers((prev) =>
+        prev.map((u) =>
+          u.uid === req.userId
+            ? { ...u, isVerified: decision === 'APPROVED', verificationStatus: decision }
+            : u
+        )
+      );
+      setControlCounts((prev) => ({
+        ...prev,
+        pendingVerifications: Math.max(0, prev.pendingVerifications - (req.status === 'PENDING' ? 1 : 0)),
+        verifiedUsers: decision === 'APPROVED' ? prev.verifiedUsers + 1 : prev.verifiedUsers,
+      }));
+      toast.success(
+        decision === 'APPROVED'
+          ? `Approved Ngao Verification for ${req.userName}.`
+          : `Rejected Ngao Verification for ${req.userName}.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save verification review.');
+    } finally {
+      setReviewingReqId(null);
+    }
+  };
+
+  const handleToggleUserSuspended = async (targetUser: UserProfile & { uid: string }) => {
+    if (suspendingUid) return;
+    const nextSuspended = !Boolean(targetUser.suspended);
+    setSuspendingUid(targetUser.uid);
+    try {
+      await adminSetUserSuspended({
+        targetUid: targetUser.uid,
+        suspended: nextSuspended,
+        reason: nextSuspended
+          ? 'Suspended by Trust & Safety Admin review.'
+          : 'Restored by Trust & Safety Admin review.',
+        adminUid: authUser?.uid || auth.currentUser?.uid || 'admin',
+        adminEmail: authUser?.email || ADMIN_EMAIL,
+      });
+      setAdminUsers((prev) =>
+        prev.map((u) =>
+          u.uid === targetUser.uid
+            ? { ...u, suspended: nextSuspended, isDiscoverable: !nextSuspended }
+            : u
+        )
+      );
+      setControlCounts((prev) => ({
+        ...prev,
+        suspendedUsers: Math.max(0, prev.suspendedUsers + (nextSuspended ? 1 : -1)),
+      }));
+      toast.success(
+        nextSuspended
+          ? `${targetUser.name} suspended from Discovery and Messaging.`
+          : `${targetUser.name} account restored.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update user suspension.');
+    } finally {
+      setSuspendingUid(null);
+    }
+  };
 
   const handleModerationReportAction = async (
     report: UserReport,
@@ -871,6 +1142,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <ShieldAlert size={15} />
               <span>Safety &amp; Support Queue</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('USERS_VERIF')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs font-extrabold flex items-center gap-2 border cursor-pointer transition-colors ${
+                activeTab === 'USERS_VERIF'
+                  ? 'bg-indigo-700 text-white border-indigo-700'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              <Users size={15} />
+              <span>Users &amp; Ngao Verification</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('CIRCLES_SYSTEM')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs font-extrabold flex items-center gap-2 border cursor-pointer transition-colors ${
+                activeTab === 'CIRCLES_SYSTEM'
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              <Activity size={15} />
+              <span>Circles, Audit &amp; Logs</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('ANALYTICS')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs font-extrabold flex items-center gap-2 border cursor-pointer transition-colors ${
+                activeTab === 'ANALYTICS'
+                  ? 'bg-sky-700 text-white border-sky-700'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              <BarChart3 size={15} />
+              <span>Analytics &amp; CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('AUTOMATION_HEALTH')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs font-extrabold flex items-center gap-2 border cursor-pointer transition-colors ${
+                activeTab === 'AUTOMATION_HEALTH'
+                  ? 'bg-purple-700 text-white border-purple-700'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              <HeartPulse size={15} />
+              <span>AI, Jobs &amp; Health</span>
             </button>
           </div>
 
@@ -1775,6 +2094,1059 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Stage 3: AI Advisory Content Queue + Member Appeals Queue */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* AI Advisory Content Queue */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-amber-600" />
+                    AI Advisory Content Queue ({aiFlags.length})
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold">
+                    Advisory Only · No Auto-Ban
+                  </span>
+                </h3>
+                {aiFlags.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                    No public posts, profiles, or photos currently flagged for advisory review.
+                  </p>
+                ) : (
+                  <div className="space-y-3 max-h-[480px] overflow-y-auto pr-1">
+                    {aiFlags.map((flag) => {
+                      const isPending = flag.status === 'PENDING_REVIEW';
+                      return (
+                        <div key={flag.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2 bg-slate-50/70">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-extrabold text-slate-900">
+                              {flag.authorName} · {flag.sourceType} · {flag.severity}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                flag.status === 'PENDING_REVIEW'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : flag.status === 'APPROVED_CLEAR'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : flag.status === 'REMOVED'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-indigo-100 text-indigo-800'
+                              }`}
+                            >
+                              {flag.status}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600">
+                            Categories: {flag.categories.join(', ') || 'Safety Check'} · Recommended: {flag.recommendedAction}
+                          </p>
+                          <p className="text-xs text-slate-800 bg-white border border-slate-200 rounded-lg p-2.5">
+                            “{flag.excerpt}”
+                          </p>
+                          <p className="text-[11px] text-slate-500">{flag.summary}</p>
+                          {isPending && (
+                            <div className="space-y-2 pt-1">
+                              <input
+                                type="text"
+                                value={flagReasons[flag.id] || ''}
+                                onChange={(e) => setFlagReasons((prev) => ({ ...prev, [flag.id]: e.target.value }))}
+                                placeholder="Reviewer note / audit reason..."
+                                className="w-full min-h-[34px] px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                {(['APPROVED_CLEAR', 'REMOVED', 'ESCALATED'] as const).map((nextStatus) => (
+                                  <button
+                                    key={nextStatus}
+                                    type="button"
+                                    disabled={decidingId === flag.id}
+                                    onClick={async () => {
+                                      setDecidingId(flag.id);
+                                      try {
+                                        const note =
+                                          (flagReasons[flag.id] || '').trim() ||
+                                          `Reviewed by Pendo Trust & Safety (${nextStatus}).`;
+                                        await decideModerationFlag({ flag, status: nextStatus, reason: note });
+                                        setAiFlags((prev) =>
+                                          prev.map((item) =>
+                                            item.id === flag.id
+                                              ? {
+                                                  ...item,
+                                                  status: nextStatus,
+                                                  reviewerNote: note,
+                                                  reviewedAt: Date.now(),
+                                                }
+                                              : item
+                                          )
+                                        );
+                                        toast.success(`Advisory flag updated to ${nextStatus}.`);
+                                      } catch (err: any) {
+                                        toast.error(err?.message || 'Unable to save moderation decision.');
+                                      } finally {
+                                        setDecidingId(null);
+                                      }
+                                    }}
+                                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                                      nextStatus === 'APPROVED_CLEAR'
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                        : nextStatus === 'REMOVED'
+                                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                        : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                    }`}
+                                  >
+                                    {nextStatus === 'APPROVED_CLEAR'
+                                      ? 'Approve & Clear'
+                                      : nextStatus === 'REMOVED'
+                                      ? 'Remove Content'
+                                      : 'Escalate'}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Member Appeals Queue */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <ShieldAlert size={13} className="text-indigo-600" />
+                    Member Appeals Queue ({appealsQueue.length})
+                  </span>
+                  <span className="text-[11px] font-mono text-indigo-600">
+                    {appealsQueue.filter((a) => a.status === 'PENDING' || a.status === 'UNDER_REVIEW').length} Open
+                  </span>
+                </h3>
+                {appealsQueue.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                    No member moderation or verification appeals awaiting review.
+                  </p>
+                ) : (
+                  <div className="space-y-3 max-h-[480px] overflow-y-auto pr-1">
+                    {appealsQueue.map((appeal) => {
+                      const canAct = appeal.status === 'PENDING' || appeal.status === 'UNDER_REVIEW';
+                      return (
+                        <div key={appeal.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2 bg-slate-50/70">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-extrabold text-slate-900">
+                              {appeal.userName} · {appeal.appealType.replace(/_/g, ' ')}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                appeal.status === 'PENDING'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : appeal.status === 'UNDER_REVIEW'
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : appeal.status === 'OVERTURNED'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {appeal.status}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600">
+                            {appeal.userEmail || appeal.userId} · {new Date(appeal.createdAt).toLocaleString()}
+                          </p>
+                          <p className="text-xs text-slate-800 bg-white border border-slate-200 rounded-lg p-2.5 whitespace-pre-wrap">
+                            {appeal.reason}
+                          </p>
+                          {appeal.adminNote && (
+                            <p className="text-[11px] text-indigo-700 bg-indigo-50 rounded px-2.5 py-1.5">
+                              Admin Note: {appeal.adminNote}
+                            </p>
+                          )}
+                          {canAct && (
+                            <div className="space-y-2 pt-1">
+                              <input
+                                type="text"
+                                value={appealNotes[appeal.id] || ''}
+                                onChange={(e) => setAppealNotes((prev) => ({ ...prev, [appeal.id]: e.target.value }))}
+                                placeholder="Official response shown to member..."
+                                className="w-full min-h-[34px] px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                              />
+                              <div className="flex flex-wrap gap-2">
+                                {(['UNDER_REVIEW', 'UPHELD', 'OVERTURNED'] as const).map((nextStatus) => (
+                                  <button
+                                    key={nextStatus}
+                                    type="button"
+                                    disabled={decidingId === appeal.id}
+                                    onClick={async () => {
+                                      setDecidingId(appeal.id);
+                                      try {
+                                        const note =
+                                          (appealNotes[appeal.id] || '').trim() ||
+                                          (nextStatus === 'OVERTURNED'
+                                            ? 'Appeal overturned after human Trust & Safety review.'
+                                            : `Appeal marked ${nextStatus.replace(/_/g, ' ')}.`);
+                                        await decideModerationAppeal({ appeal, status: nextStatus, adminNote: note });
+                                        setAppealsQueue((prev) =>
+                                          prev.map((item) =>
+                                            item.id === appeal.id
+                                              ? {
+                                                  ...item,
+                                                  status: nextStatus,
+                                                  adminNote: note,
+                                                  reviewedAt: Date.now(),
+                                                }
+                                              : item
+                                          )
+                                        );
+                                        toast.success(`Appeal updated to ${nextStatus}.`);
+                                      } catch (err: any) {
+                                        toast.error(err?.message || 'Failed to update appeal.');
+                                      } finally {
+                                        setDecidingId(null);
+                                      }
+                                    }}
+                                    className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                                      nextStatus === 'OVERTURNED'
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                        : nextStatus === 'UNDER_REVIEW'
+                                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                        : 'bg-slate-700 hover:bg-slate-800 text-white'
+                                    }`}
+                                  >
+                                    {nextStatus === 'UNDER_REVIEW'
+                                      ? 'Mark Under Review'
+                                      : nextStatus === 'UPHELD'
+                                      ? 'Uphold Decision'
+                                      : 'Overturn & Restore'}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Human Moderation Decision Logs */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <FileText size={13} className="text-slate-600" />
+                Recent Human Moderation Decision Logs ({decisionLogs.length})
+              </h3>
+              {decisionLogs.length === 0 ? (
+                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  No recorded human moderation decisions yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto text-xs">
+                  {decisionLogs.slice(0, 20).map((log) => (
+                    <div key={log.id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="truncate text-slate-700">
+                        <strong className="text-slate-900">{log.targetType}</strong> ({log.targetId}) →{' '}
+                        <span className="font-bold">{log.decision}</span> · {log.reason}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {new Date(log.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 5: USERS MANAGEMENT & PENDO NGAO VERIFICATION QUEUE */}
+        {activeTab === 'USERS_VERIF' && (
+          <section className="space-y-6">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <ShieldCheck size={16} className="text-indigo-600" />
+                  Live Platform KPIs, Users &amp; Ngao Verification Queue
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Verify identity selfies before awarding Pendo Ngao badges, and manage member suspensions.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadControlCenter}
+                disabled={controlLoading}
+                className="min-h-[40px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={controlLoading ? 'animate-spin' : ''} />
+                <span>{controlLoading ? 'Refreshing...' : 'Refresh Live Data'}</span>
+              </button>
+            </div>
+
+            {/* Live KPI Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <p className="text-[10px] font-bold text-slate-500 uppercase">Total Users</p>
+                <p className="text-2xl font-black font-mono text-slate-900 mt-1">{controlCounts.totalUsers}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <p className="text-[10px] font-bold text-slate-500 uppercase">Verified</p>
+                <p className="text-2xl font-black font-mono text-emerald-700 mt-1">{controlCounts.verifiedUsers}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <p className="text-[10px] font-bold text-slate-500 uppercase">Pending Ngao</p>
+                <p className="text-2xl font-black font-mono text-amber-600 mt-1">{controlCounts.pendingVerifications}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <p className="text-[10px] font-bold text-slate-500 uppercase">Active Matches</p>
+                <p className="text-2xl font-black font-mono text-rose-600 mt-1">{controlCounts.activeMatches}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <p className="text-[10px] font-bold text-slate-500 uppercase">Circles</p>
+                <p className="text-2xl font-black font-mono text-indigo-700 mt-1">{controlCounts.totalCircles}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                <p className="text-[10px] font-bold text-slate-500 uppercase">Suspended</p>
+                <p className="text-2xl font-black font-mono text-slate-700 mt-1">{controlCounts.suspendedUsers}</p>
+              </div>
+            </div>
+
+            {/* Ngao Verification Requests */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  Pendo Ngao Identity Verification Queue ({verifRequests.length})
+                </h3>
+                <span className="text-[11px] font-mono font-bold text-amber-700">
+                  {verifRequests.filter((r) => r.status === 'PENDING').length} Pending Review
+                </span>
+              </div>
+
+              {verifRequests.length === 0 ? (
+                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  No verification requests found yet.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {verifRequests.map((req) => {
+                    const imgSrc = verifResolvedUrls[req.id] || req.selfiePreviewUrl;
+                    const isBusy = reviewingReqId === req.id;
+                    return (
+                      <div key={req.id} className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-extrabold text-slate-900">{req.userName}</p>
+                            <p className="text-[11px] font-mono text-slate-500">
+                              UID: {req.userId} · {req.method.replace('_', ' ')}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Submitted {new Date(req.submittedAt).toLocaleString()}
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                              req.status === 'PENDING'
+                                ? 'bg-amber-100 text-amber-800'
+                                : req.status === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {req.status}
+                          </span>
+                        </div>
+
+                        {imgSrc && (
+                          <div className="rounded-lg overflow-hidden border border-slate-200 bg-slate-900 max-h-48 flex items-center justify-center">
+                            <img src={imgSrc} alt={`${req.userName} verification`} className="max-h-48 object-contain" />
+                          </div>
+                        )}
+
+                        {req.aiLivenessNote && (
+                          <p className="text-xs bg-white border border-slate-200 rounded-lg p-2.5 text-slate-700">
+                            <span className="font-bold">AI Liveness Pre-Check: </span>
+                            {req.aiLivenessPassed ? 'Pass' : 'Flagged'} — {req.aiLivenessNote}
+                          </p>
+                        )}
+
+                        {req.status === 'PENDING' ? (
+                          <div className="space-y-2">
+                            <input
+                              type="text"
+                              value={verifReasons[req.id] || ''}
+                              onChange={(e) => setVerifReasons((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                              placeholder="Optional reviewer note / rejection reason..."
+                              className="w-full min-h-[36px] px-3 bg-white border border-slate-200 rounded-lg text-xs text-slate-900"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleReviewVerification(req, 'APPROVED')}
+                                className="flex-1 min-h-[38px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <UserCheck size={14} />
+                                <span>{isBusy ? 'Saving...' : 'Approve Ngao'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleReviewVerification(req, 'REJECTED')}
+                                className="flex-1 min-h-[38px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <UserX size={14} />
+                                <span>{isBusy ? 'Saving...' : 'Reject'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          req.reviewerReason && (
+                            <p className="text-[11px] text-slate-600">
+                              <strong>Review Note:</strong> {req.reviewerReason}
+                            </p>
+                          )
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Users Management Directory */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  Member Directory ({adminUsers.length})
+                </h3>
+                <div className="relative w-full sm:w-64">
+                  <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={userSearchTerm}
+                    onChange={(e) => setUserSearchTerm(e.target.value)}
+                    placeholder="Search name, city, or UID..."
+                    className="w-full min-h-[36px] pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
+                {adminUsers
+                  .filter((u) => {
+                    const q = userSearchTerm.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (u.name || '').toLowerCase().includes(q) ||
+                      (u.location || '').toLowerCase().includes(q) ||
+                      u.uid.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((u) => (
+                    <div key={u.uid} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {u.name || 'Unnamed'} ({u.age || '18+'})
+                          </span>
+                          <span className="text-[11px] text-slate-500">{u.location || 'Kenya'}</span>
+                          {u.isVerified && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                              Ngao Verified
+                            </span>
+                          )}
+                          {u.suspended && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                              Suspended
+                            </span>
+                          )}
+                          {u.accountStatus === 'DEACTIVATED' && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              Deactivated
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          UID: {u.uid} · Trust: {u.trustScore ?? 0}%
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={suspendingUid === u.uid}
+                        onClick={() => handleToggleUserSuspended(u)}
+                        className={`min-h-[34px] px-3 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-60 ${
+                          u.suspended
+                            ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            : 'bg-rose-600 hover:bg-rose-700 text-white'
+                        }`}
+                      >
+                        {suspendingUid === u.uid
+                          ? 'Updating...'
+                          : u.suspended
+                          ? 'Restore Account'
+                          : 'Suspend'}
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 6: CIRCLES, AUDIT LOGS & SYSTEM ERRORS */}
+        {activeTab === 'CIRCLES_SYSTEM' && (
+          <section className="space-y-6">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Activity size={16} className="text-teal-600" />
+                  Community Circles, Admin Audit Trail &amp; System Logs
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Monitor Kenyan Vibe Circles, inspect moderation audit history, and review captured runtime errors.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadControlCenter}
+                disabled={controlLoading}
+                className="min-h-[40px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={controlLoading ? 'animate-spin' : ''} />
+                <span>{controlLoading ? 'Refreshing...' : 'Refresh Logs'}</span>
+              </button>
+            </div>
+
+            {/* Circles Overview */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                Active Community Circles ({adminCircles.length})
+              </h3>
+              {adminCircles.length === 0 ? (
+                <p className="text-xs text-slate-500">No Firestore circles recorded yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {adminCircles.map((circle) => (
+                    <div key={circle.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold text-slate-900 truncate">{circle.name}</p>
+                        <span className="text-[10px] font-mono font-bold text-slate-600 shrink-0">
+                          {circle.memberCount || 0} members
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 line-clamp-2">{circle.tagline || circle.description}</p>
+                      <p className="text-[10px] font-mono text-slate-400">
+                        {circle.isOfficial ? 'Official Circle' : 'Member Circle'} · Min Trust {circle.minTrustScore}%
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Admin Audit Logs */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <FileText size={14} className="text-indigo-600" />
+                  <span>Admin Audit Logs ({auditLogs.length})</span>
+                </h3>
+                {auditLogs.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-4">No audit entries logged yet.</p>
+                ) : (
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {auditLogs.map((log) => (
+                      <div key={log.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">{log.action}</span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {new Date(log.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-700">{log.details}</p>
+                        <p className="text-[10px] font-mono text-slate-400">
+                          {log.targetType} · {log.targetId}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* System Error Logs */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <Eye size={14} className="text-rose-600" />
+                  <span>System Error Logs ({systemErrors.length})</span>
+                </h3>
+                {systemErrors.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-4">No system errors captured.</p>
+                ) : (
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {systemErrors.map((errLog) => (
+                      <div key={errLog.id} className="p-3 rounded-xl border border-rose-200 bg-rose-50/50 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-rose-900">
+                            {errLog.source} ({errLog.code})
+                          </span>
+                          <span className="text-[10px] font-mono text-rose-700">
+                            {new Date(errLog.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-rose-950">{errLog.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 7: ANALYTICS & CSV EXPORTS */}
+        {activeTab === 'ANALYTICS' && (
+          <section className="space-y-6">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <BarChart3 size={16} className="text-sky-600" />
+                  Platform Growth, Engagement, AI Cost &amp; Safety Analytics
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Computed from real Firestore &amp; server metrics without fabricated totals.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(['DAILY', 'WEEKLY', 'MONTHLY'] as const).map((period) => (
+                  <button
+                    key={period}
+                    type="button"
+                    onClick={() => {
+                      setAnalyticsPeriod(period);
+                      loadAnalyticsTab(period);
+                    }}
+                    className={`min-h-[38px] px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
+                      analyticsPeriod === period
+                        ? 'bg-sky-700 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {period}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => downloadAdminAnalyticsCsv(analyticsPeriod).catch((e) => toast.error(e.message))}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download size={14} />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {analyticsLoading && !analyticsReport ? (
+              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+                Loading analytics snapshots...
+              </div>
+            ) : analyticsReport ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase">Total / Verified Users</p>
+                    <p className="text-2xl font-black font-mono text-slate-900 mt-1">
+                      {analyticsReport.latest.totalUsers}{' '}
+                      <span className="text-sm text-emerald-700">/ {analyticsReport.latest.verifiedUsers}</span>
+                    </p>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase">Matches / Circles</p>
+                    <p className="text-2xl font-black font-mono text-rose-600 mt-1">
+                      {analyticsReport.latest.activeMatches}{' '}
+                      <span className="text-sm text-indigo-700">/ {analyticsReport.latest.circlesCount}</span>
+                    </p>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase">AI Requests / Cost</p>
+                    <p className="text-2xl font-black font-mono text-slate-900 mt-1">
+                      {analyticsReport.aiMetrics.requestsTotal}{' '}
+                      <span className="text-sm text-emerald-700">
+                        (${analyticsReport.aiMetrics.estimatedMonthlyCostUsd.toFixed(4)})
+                      </span>
+                    </p>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase">Moderation / Appeals</p>
+                    <p className="text-2xl font-black font-mono text-amber-700 mt-1">
+                      {analyticsReport.latest.moderationPending} / {analyticsReport.latest.pendingAppeals}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Visual Progress Breakdown Bars */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                    Efficiency &amp; Trust Ratios
+                  </h3>
+                  {[
+                    {
+                      label: 'Ngao Verified Member Share',
+                      pct:
+                        analyticsReport.latest.totalUsers > 0
+                          ? Math.round((analyticsReport.latest.verifiedUsers / analyticsReport.latest.totalUsers) * 100)
+                          : 0,
+                      color: 'bg-emerald-600',
+                    },
+                    {
+                      label: 'AI Response Cache Hit Rate',
+                      pct: analyticsReport.aiMetrics.cacheHitRatePercent,
+                      color: 'bg-indigo-600',
+                    },
+                    {
+                      label: 'Monthly AI Budget Used',
+                      pct: analyticsReport.aiMetrics.budgetUtilizationPercent,
+                      color: 'bg-amber-600',
+                    },
+                  ].map((bar) => (
+                    <div key={bar.label} className="space-y-1">
+                      <div className="flex justify-between text-xs font-bold text-slate-700">
+                        <span>{bar.label}</span>
+                        <span className="font-mono">{bar.pct}%</span>
+                      </div>
+                      <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div className={`h-full rounded-full ${bar.color}`} style={{ width: `${Math.min(100, bar.pct)}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Snapshot Table + Date Filter */}
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                      Daily Snapshots ({analyticsReport.snapshots.length})
+                    </h3>
+                    <input
+                      type="text"
+                      value={analyticsDateFilter}
+                      onChange={(e) => setAnalyticsDateFilter(e.target.value)}
+                      placeholder="Filter date (YYYY-MM-DD)..."
+                      className="min-h-[34px] px-3 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    />
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 text-[10px] uppercase text-slate-500">
+                        <tr>
+                          <th className="py-2 pr-3">Date</th>
+                          <th className="py-2 pr-3">Users</th>
+                          <th className="py-2 pr-3">Verified</th>
+                          <th className="py-2 pr-3">Matches</th>
+                          <th className="py-2 pr-3">AI Reqs</th>
+                          <th className="py-2 pr-3">AI Cost</th>
+                          <th className="py-2">Failed Jobs</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-mono">
+                        {analyticsReport.snapshots
+                          .filter((s) => !analyticsDateFilter.trim() || s.dateKey.includes(analyticsDateFilter.trim()))
+                          .map((s) => (
+                            <tr key={s.dateKey}>
+                              <td className="py-2 pr-3">{s.dateKey}</td>
+                              <td className="py-2 pr-3">{s.totalUsers}</td>
+                              <td className="py-2 pr-3 text-emerald-700">{s.verifiedUsers}</td>
+                              <td className="py-2 pr-3">{s.activeMatches}</td>
+                              <td className="py-2 pr-3">{s.aiRequests}</td>
+                              <td className="py-2 pr-3">${s.aiEstimatedCostUsd.toFixed(4)}</td>
+                              <td className="py-2">{s.failedJobs}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            ) : null}
+          </section>
+        )}
+
+        {/* TAB 8: AI CONFIG, SCHEDULED JOBS, NOTIFICATION RETRIES & SYSTEM HEALTH */}
+        {activeTab === 'AUTOMATION_HEALTH' && (
+          <section className="space-y-6">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <HeartPulse size={16} className="text-purple-600" />
+                  System Health, AI Budget Controls, Background Jobs &amp; Notification Retries
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Real runtime probe, Gemini quota/budget switches, all 10 scheduled jobs, and delivery retry status.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadAutomationAndHealthTab}
+                disabled={healthLoading}
+                className="min-h-[40px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={healthLoading ? 'animate-spin' : ''} />
+                <span>{healthLoading ? 'Checking...' : 'Run Health Check'}</span>
+              </button>
+            </div>
+
+            {/* Health Subsystems */}
+            {healthReport && (
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                    Infrastructure Subsystems ({healthReport.environment})
+                  </h3>
+                  <span
+                    className={`px-2.5 py-1 rounded text-xs font-extrabold ${
+                      healthReport.overallStatus === 'HEALTHY'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : healthReport.overallStatus === 'DEGRADED'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    Overall: {healthReport.overallStatus} · Uptime {healthReport.uptimeSeconds}s
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {healthReport.subsystems.map((sub) => (
+                    <div key={sub.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-slate-900">{sub.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                            sub.status === 'HEALTHY'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : sub.status === 'UNCONFIGURED' || sub.status === 'DEGRADED'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {sub.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">{sub.detail}</p>
+                      {typeof sub.latencyMs === 'number' && (
+                        <p className="text-[10px] font-mono text-slate-400">Latency: {sub.latencyMs}ms</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* AI Cost Controls & Config */}
+            {aiConfig && (
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <Sliders size={14} className="text-indigo-600" />
+                    AI Model, Quota, Cache &amp; Monthly Budget Controls
+                  </h3>
+                  {aiMetrics && (
+                    <span className="text-xs font-mono text-slate-600">
+                      Cache Hits: {aiMetrics.cacheHitRatePercent}% · Spend ${aiMetrics.estimatedMonthlyCostUsd.toFixed(4)} / ${aiMetrics.monthlyBudgetUsd}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Gemini Model</label>
+                    <select
+                      value={aiConfig.model}
+                      onChange={(e) =>
+                        setAiConfig({ ...aiConfig, model: e.target.value as AiConfigSettings['model'] })
+                      }
+                      className="w-full min-h-[38px] px-2.5 bg-slate-50 border border-slate-200 rounded-lg"
+                    >
+                      <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                      <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Daily User Quota</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={aiConfig.dailyUserQuota}
+                      onChange={(e) =>
+                        setAiConfig({ ...aiConfig, dailyUserQuota: Math.max(1, parseInt(e.target.value, 10) || 1) })
+                      }
+                      className="w-full min-h-[38px] px-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Monthly Budget (USD)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={5000}
+                      value={aiConfig.monthlyBudgetUsd}
+                      onChange={(e) =>
+                        setAiConfig({ ...aiConfig, monthlyBudgetUsd: Math.max(1, parseFloat(e.target.value) || 1) })
+                      }
+                      className="w-full min-h-[38px] px-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Response Cache TTL (ms)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={60000}
+                      value={aiConfig.cacheTtlMs}
+                      onChange={(e) =>
+                        setAiConfig({ ...aiConfig, cacheTtlMs: Math.max(0, parseInt(e.target.value, 10) || 0) })
+                      }
+                      className="w-full min-h-[38px] px-2.5 bg-slate-50 border border-slate-200 rounded-lg font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex flex-wrap gap-3 text-xs">
+                    {(
+                      [
+                        { key: 'assistantEnabled', label: 'Pendo AI Chat' },
+                        { key: 'profileAssistEnabled', label: 'Profile Studio' },
+                        { key: 'advisoryModerationEnabled', label: 'Advisory Moderation' },
+                      ] as const
+                    ).map((tog) => (
+                      <label key={tog.key} className="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={aiConfig[tog.key]}
+                          onChange={(e) => setAiConfig({ ...aiConfig, [tog.key]: e.target.checked })}
+                          className="accent-indigo-600"
+                        />
+                        <span>{tog.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingAiConfig}
+                    onClick={async () => {
+                      setSavingAiConfig(true);
+                      try {
+                        const updated = await saveAdminAiConfig(aiConfig);
+                        setAiConfig(updated);
+                        toast.success('AI cost & model settings saved.');
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to save AI config.');
+                      } finally {
+                        setSavingAiConfig(false);
+                      }
+                    }}
+                    className="min-h-[38px] px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {savingAiConfig ? 'Saving...' : 'Save AI Settings'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 10 Scheduled Background Jobs */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                Scheduled Background Jobs ({scheduledJobs.length}) &amp; Idempotent Runner
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {scheduledJobs.map((job) => {
+                  const lastExec = jobExecutions.find((e) => e.jobName === job.jobName);
+                  const isRunning = runningJobName === job.jobName;
+                  return (
+                    <div key={job.jobName} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-slate-900 truncate">{job.jobName}</p>
+                          <p className="text-[11px] text-slate-600">{job.description}</p>
+                          <p className="text-[10px] font-mono text-slate-400 mt-0.5">Cron: {job.scheduleCron}</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isRunning}
+                          onClick={async () => {
+                            setRunningJobName(job.jobName);
+                            try {
+                              const exec = await triggerAdminJobRun(job.jobName);
+                              setJobExecutions((prev) => [exec, ...prev]);
+                              toast.success(`${job.jobName}: ${exec.status}`);
+                            } catch (err: any) {
+                              toast.error(err?.message || 'Job failed.');
+                            } finally {
+                              setRunningJobName(null);
+                            }
+                          }}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Play size={11} />
+                          <span>{isRunning ? 'Running...' : 'Run Now'}</span>
+                        </button>
+                      </div>
+                      {lastExec && (
+                        <p className="text-[10px] font-mono text-slate-600 bg-white border border-slate-200 rounded px-2 py-1">
+                          Last: {lastExec.status} ({lastExec.processedCount} items, {lastExec.durationMs}ms) — {lastExec.details}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Notification Deliveries & Retries */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                  <BellRing size={14} className="text-rose-600" />
+                  Notification Delivery Ledger ({notificationDeliveries.length})
+                </h3>
+                <button
+                  type="button"
+                  disabled={retryingDeliveries}
+                  onClick={async () => {
+                    setRetryingDeliveries(true);
+                    try {
+                      const res = await triggerAdminNotificationRetry();
+                      setNotificationDeliveries(res.deliveries);
+                      toast.success(`Retried ${res.retried} delivery record(s) · Succeeded: ${res.succeeded}`);
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Retry failed.');
+                    } finally {
+                      setRetryingDeliveries(false);
+                    }
+                  }}
+                  className="min-h-[36px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  {retryingDeliveries ? 'Retrying...' : 'Retry Failed Deliveries'}
+                </button>
+              </div>
+              {notificationDeliveries.length === 0 ? (
+                <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-4">
+                  No notification delivery records logged yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto text-xs">
+                  {notificationDeliveries.slice(0, 15).map((d) => (
+                    <div key={d.id} className="py-2 flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        <strong>{d.channel}</strong> · {d.category} · {d.userId}
+                        {d.lastError ? ` (${d.lastError})` : ''}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold shrink-0">
+                        {d.status} ({d.attempts}/{d.maxAttempts})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
         )}

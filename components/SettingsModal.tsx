@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  CheckCircle2,
   Eye,
   FileText,
   HelpCircle,
   LifeBuoy,
   Lock,
+  LogOut,
+  Mail,
   MapPin,
   PauseCircle,
   Shield,
@@ -14,18 +17,24 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { UserProfile } from '../types';
+import { ModerationAppeal, UserProfile } from '../types';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import type { LegalTab } from './LegalSupportModal';
+import { useToast } from './ui/ToastProvider';
+import { refreshCurrentAuthUser, resendVerificationEmail } from '../services/firebase';
+import { fetchUserAppeals, submitModerationAppeal } from '../services/stage3Service';
 
 interface SettingsModalProps {
   open: boolean;
   userProfile: UserProfile;
   isGuestUser: boolean;
+  userEmail?: string;
+  emailVerified?: boolean;
   blockedProfiles: { id: string; name: string }[];
   onClose: () => void;
   onUpdateSettings: (patch: Partial<UserProfile>) => Promise<void> | void;
   onUnblockUser: (targetUserId: string) => Promise<void> | void;
+  onSignOut?: () => Promise<void> | void;
   onDeactivateAccount: () => Promise<void> | void;
   onDeleteAccount: () => Promise<void> | void;
   onOpenLegalTab: (tab: LegalTab) => void;
@@ -35,16 +44,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   userProfile,
   isGuestUser,
+  userEmail,
+  emailVerified,
   blockedProfiles,
   onClose,
   onUpdateSettings,
   onUnblockUser,
+  onSignOut,
   onDeactivateAccount,
   onDeleteAccount,
   onOpenLegalTab,
 }) => {
+  const toast = useToast();
   const [confirmAction, setConfirmAction] = useState<'DEACTIVATE' | 'DELETE' | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [appeals, setAppeals] = useState<ModerationAppeal[]>([]);
+  const [appealTargetType, setAppealTargetType] = useState<ModerationAppeal['appealType']>('CONTENT_FLAG');
+  const [appealReason, setAppealReason] = useState('');
+  const [submittingAppeal, setSubmittingAppeal] = useState(false);
+
+  useEffect(() => {
+    if (!open || isGuestUser || !userProfile.uid) return;
+    fetchUserAppeals(userProfile.uid).then(setAppeals).catch(() => {});
+  }, [open, isGuestUser, userProfile.uid]);
 
   useEffect(() => {
     if (!open) return;
@@ -111,6 +133,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {!isGuestUser && userEmail && (
+            <section className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                  <Mail size={14} className="text-slate-500 shrink-0" />
+                  <span className="truncate">{userEmail}</span>
+                </p>
+                <p className="text-[11px] text-slate-600 mt-0.5 flex items-center gap-1">
+                  {emailVerified ? (
+                    <>
+                      <CheckCircle2 size={12} className="text-emerald-600" /> Email Verified
+                    </>
+                  ) : (
+                    'Email verification pending'
+                  )}
+                </p>
+              </div>
+              {!emailVerified && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await resendVerificationEmail();
+                        toast.success('Verification email sent!');
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Could not resend verification email.');
+                      }
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-xl bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Resend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const updated = await refreshCurrentAuthUser();
+                      if (updated?.emailVerified) {
+                        toast.success('Email verification confirmed!');
+                      } else {
+                        toast.info('Not verified yet. Click the link sent to your email.');
+                      }
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-[11px] font-bold cursor-pointer"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* Discovery & Privacy Controls */}
           <section className="space-y-3">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
@@ -289,11 +363,120 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
+          {/* Appeals Center */}
+          <section className="space-y-3 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Shield size={14} className="text-indigo-600" aria-hidden="true" /> Moderation &amp; Verification Appeals
+              </h3>
+              {!isGuestUser && appeals.length > 0 && (
+                <span className="text-[11px] font-mono font-bold text-slate-500">{appeals.length} logged</span>
+              )}
+            </div>
+
+            {isGuestUser ? (
+              <p className="text-xs text-slate-500 bg-slate-50 rounded-2xl p-3.5 border border-slate-100">
+                Sign in with Google or Email to submit an appeal for a Ngao verification decision or moderation flag.
+              </p>
+            ) : (
+              <div className="space-y-3 p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+                <div className="space-y-2">
+                  <label htmlFor="appeal-target-type" className="block text-[11px] font-bold text-slate-700">
+                    What are you appealing?
+                  </label>
+                  <select
+                    id="appeal-target-type"
+                    value={appealTargetType}
+                    onChange={(e) => setAppealTargetType(e.target.value as ModerationAppeal['appealType'])}
+                    className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                  >
+                    <option value="CONTENT_FLAG">Public Content Flag</option>
+                    <option value="VERIFICATION_REJECTION">Ngao Selfie Verification Rejection</option>
+                    <option value="ACCOUNT_SUSPENSION">Account Suspension Review</option>
+                  </select>
+                  <textarea
+                    rows={2}
+                    value={appealReason}
+                    onChange={(e) => setAppealReason(e.target.value)}
+                    placeholder="Explain politely why a human moderator should review this decision (min 10 chars)..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    disabled={submittingAppeal || appealReason.trim().length < 10}
+                    onClick={async () => {
+                      setSubmittingAppeal(true);
+                      try {
+                        const created = await submitModerationAppeal({
+                          userId: userProfile.uid || 'member',
+                          userName: userProfile.name || 'Member',
+                          userEmail,
+                          appealType: appealTargetType,
+                          reason: appealReason,
+                        });
+                        setAppeals((prev) => [created, ...prev]);
+                        setAppealReason('');
+                        toast.success('Appeal submitted to human Trust & Safety review.');
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Could not submit appeal.');
+                      } finally {
+                        setSubmittingAppeal(false);
+                      }
+                    }}
+                    className="min-h-[38px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {submittingAppeal ? 'Submitting...' : 'Submit Appeal'}
+                  </button>
+                </div>
+
+                {appeals.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-slate-200">
+                    {appeals.slice(0, 4).map((ap) => (
+                      <div key={ap.id} className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-800">{ap.appealType.replace(/_/g, ' ')}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                              ap.status === 'OVERTURNED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : ap.status === 'UPHELD'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {ap.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600">{ap.reason}</p>
+                        {ap.adminNote && (
+                          <p className="text-[11px] text-indigo-700 font-semibold">Admin note: {ap.adminNote}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
           {/* Account Lifecycle */}
           <section className="space-y-2.5 pt-2 border-t border-slate-100">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-rose-600 flex items-center gap-1.5">
               <HelpCircle size={14} aria-hidden="true" /> Account Management
             </h3>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onSignOut();
+                  onClose();
+                }}
+                className="w-full min-h-[44px] px-4 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogOut size={16} aria-hidden="true" />
+                <span>Sign Out of Pendo</span>
+              </button>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"

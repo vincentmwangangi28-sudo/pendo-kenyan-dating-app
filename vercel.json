@@ -4,6 +4,12 @@
   "outputDirectory": "dist",
   "framework": "vite",
   "trailingSlash": false,
+  "crons": [
+    {
+      "path": "/api/cron/daily",
+      "schedule": "0 2 * * *"
+    }
+  ],
   "redirects": [
     {
       "source": "/((?!cguyxqk3krxuvjeesrp67h8cmz7cvvmn\\.txt|8zvbpmffgtwz251x44qqw5h5ugnvyyva\\.txt|robots\\.txt|sitemap\\.xml|sitemap_index\\.xml|sitemap-.*\\.xml|sitemaps/|\\.well-known/).*)",

@@ -23,6 +23,7 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
   const [imagePrompt, setImagePrompt] = useState('');
   const [showImageGen, setShowImageGen] = useState(false);
   const [imageSize, setImageSize] = useState<'1K' | '2K' | '4K'>('1K');
+  const [isSaving, setIsSaving] = useState(false);
 
   const handleAIHelp = async () => {
     if (!name || !interest) return;
@@ -46,19 +47,22 @@ export const GroupCreation: React.FC<GroupCreationProps> = ({ onSave, onCancel }
     setIsGeneratingImg(false);
   };
 
-  const handleSave = () => {
-    if (!name || !interest) return;
-    
-    const newGroup: GroupProfile = {
-      id: Date.now().toString(),
-      name,
-      interest,
-      description,
-      photoUrl,
-      membersCount: 1
-    };
-    
-    onSave(newGroup);
+  const handleSave = async () => {
+    if (!name.trim() || !interest || isSaving) return;
+    setIsSaving(true);
+    try {
+      const newGroup: GroupProfile = {
+        id: `grp_${Date.now()}`,
+        name: name.trim(),
+        interest,
+        description: description.trim() || `${name.trim()} — Kenyan ${interest} community on Pendo.`,
+        photoUrl,
+        membersCount: 1,
+      };
+      await onSave(newGroup);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (

@@ -60,7 +60,11 @@ async function probeRealtimeBackend(forceRefresh = false): Promise<boolean> {
   return inFlightCapabilityCheck;
 }
 
-export function useRealtimeNotifications(userId: string, enabled = true) {
+export function useRealtimeNotifications(
+  userId: string,
+  enabled = true,
+  isRealFirestoreUser = false
+) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   const [connectionState, setConnectionState] = useState<RealtimeConnectionState>('idle');
@@ -112,6 +116,78 @@ export function useRealtimeNotifications(userId: string, enabled = true) {
     },
     [showNativeNotification]
   );
+
+  // Real-time Firestore notifications listener for authenticated non-anonymous users
+  useEffect(() => {
+    if (!enabled || !isRealFirestoreUser || !userId || typeof window === 'undefined') return;
+    let isUnmounted = false;
+    let unsubscribeFs: (() => void) | null = null;
+
+    const inferTargetView = (type: AppNotification['type']): AppView => {
+      switch (type) {
+        case 'MATCH':
+        case 'MESSAGE':
+        case 'ZAWADI':
+          return AppView.CHAT_LIST;
+        case 'CIRCLE':
+        case 'MEETUP':
+          return AppView.VIBES;
+        case 'LIKE':
+          return AppView.DISCOVERY;
+        default:
+          return AppView.DASHBOARD;
+      }
+    };
+
+    Promise.all([import('../services/firebase'), import('firebase/firestore')])
+      .then(([fb, fs]) => {
+        if (isUnmounted || !fb.auth.currentUser || fb.auth.currentUser.isAnonymous || fb.isFirestoreOffline()) {
+          return;
+        }
+        const q = fs.query(
+          fs.collection(fb.db, 'notifications', userId, 'items'),
+          fs.orderBy('createdAt', 'desc'),
+          fs.limit(40)
+        );
+        unsubscribeFs = fs.onSnapshot(
+          q,
+          (snap) => {
+            if (isUnmounted) return;
+            const firestoreItems: AppNotification[] = [];
+            snap.forEach((docSnap) => {
+              const d = docSnap.data() as any;
+              const nType = (d.type || 'ACCOUNT') as AppNotification['type'];
+              firestoreItems.push({
+                id: docSnap.id,
+                userId: String(d.userId || userId),
+                type: nType,
+                title: String(d.title || 'Pendo Alert'),
+                body: String(d.body || ''),
+                read: Boolean(d.read),
+                targetView: (d.targetView as AppView) || inferTargetView(nType),
+                targetId: d.targetId ? String(d.targetId) : undefined,
+                dedupeKey: d.dedupeKey ? String(d.dedupeKey) : undefined,
+                createdAt: typeof d.createdAt === 'number' ? d.createdAt : Date.now(),
+              });
+            });
+            setNotifications((prev) => {
+              const fsIds = new Set(firestoreItems.map((i) => i.id));
+              const localOnly = prev.filter((p) => p.id.startsWith('local_') && !fsIds.has(p.id));
+              return [...firestoreItems, ...localOnly]
+                .sort((a, b) => b.createdAt - a.createdAt)
+                .slice(0, 40);
+            });
+          },
+          () => {}
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      isUnmounted = true;
+      if (unsubscribeFs) unsubscribeFs();
+    };
+  }, [userId, enabled, isRealFirestoreUser]);
 
   // Initial REST sync + bounded WebSocket live subscription (only when enabled, silent fallback, bfcache-safe)
   useEffect(() => {
@@ -336,9 +412,29 @@ export function useRealtimeNotifications(userId: string, enabled = true) {
   };
 
   const markAsRead = async (notificationId?: string) => {
+    const unreadTargets = notifications
+      .filter((n) => !n.read && !n.id.startsWith('local_') && (!notificationId || n.id === notificationId))
+      .map((n) => n.id);
+
     setNotifications((prev) =>
       prev.map((n) => (!notificationId || n.id === notificationId ? { ...n, read: true } : n))
     );
+
+    if (isRealFirestoreUser && userId && unreadTargets.length > 0) {
+      Promise.all([import('../services/firebase'), import('firebase/firestore')])
+        .then(async ([fb, fs]) => {
+          if (!fb.auth.currentUser || fb.auth.currentUser.isAnonymous || fb.isFirestoreOffline()) return;
+          await Promise.all(
+            unreadTargets.map((id) =>
+              fs
+                .updateDoc(fs.doc(fb.db, 'notifications', userId, 'items', id), { read: true })
+                .catch(() => {})
+            )
+          );
+        })
+        .catch(() => {});
+    }
+
     if (!backendSupportedRef.current) return;
     try {
       await fetch('/api/notifications/read', {

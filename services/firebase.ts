@@ -6,7 +6,16 @@ import {
   signInWithRedirect,
   getRedirectResult,
   signInAnonymously,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  confirmPasswordReset,
+  updateProfile,
+  setPersistence,
+  browserLocalPersistence,
   signOut as fbSignOut,
+  type User,
 } from 'firebase/auth';
 import {
   initializeFirestore,
@@ -33,6 +42,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 import { googleAuthLogger } from './googleAuthLogger';
 import { authNotificationService } from './authNotificationService';
 import { safeStorage } from './storage';
+import { validateAndCompressImage } from './mediaUtils';
 import type { SupportTicket, UserReport } from '../types';
 
 const resolvedFirebaseConfig = {
@@ -46,7 +56,7 @@ const resolvedFirebaseConfig = {
 };
 
 // Idempotent app initialization (safe across HMR / repeated module imports)
-const app = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
+export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
 
 // Suppress noisy internal @firebase/firestore WebChannel/COOP timeout logs in production/sandboxed clients
 setLogLevel('silent');
@@ -55,7 +65,7 @@ setLogLevel('silent');
 let dbInstance;
 try {
   dbInstance = initializeFirestore(
-    app,
+    firebaseApp,
     {
       experimentalForceLongPolling: true,
       ignoreUndefinedProperties: true,
@@ -64,9 +74,19 @@ try {
     resolvedFirebaseConfig.firestoreDatabaseId
   );
 } catch {
-  dbInstance = getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId);
+  dbInstance = getFirestore(firebaseApp, resolvedFirebaseConfig.firestoreDatabaseId);
 }
 export const db = dbInstance;
+
+async function getSafeFirebaseStorageModule() {
+  try {
+    const storageMod = await import('firebase/storage');
+    const storageInstance = storageMod.getStorage(firebaseApp);
+    return { storage: storageInstance, storageMod };
+  } catch {
+    return null;
+  }
+}
 
 let firestoreOfflineState = false;
 let connectivityCheckPromise: Promise<boolean> | null = null;
@@ -127,7 +147,6 @@ export async function checkFirestoreConnectivity(forceRefresh = false): Promise<
         const msg = error?.message || String(error);
         const code = error?.code || '';
 
-        // If the server responded with permission-denied, the backend IS reachable
         if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
           firestoreOfflineState = false;
           googleAuthLogger.success('FIRESTORE', 'Firestore backend reachable');
@@ -151,9 +170,13 @@ export async function checkFirestoreConnectivity(forceRefresh = false): Promise<
   return connectivityCheckPromise;
 }
 
-export const auth = getAuth(app);
+export const auth = getAuth(firebaseApp);
 
-// Standard Google Sign-In provider (profile & email only for fast, frictionless login on www.pendo.website)
+if (typeof window !== 'undefined') {
+  setPersistence(auth, browserLocalPersistence).catch(() => {});
+}
+
+// Standard Google Sign-In provider
 const loginProvider = new GoogleAuthProvider();
 loginProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -163,10 +186,8 @@ meetProvider.addScope('https://www.googleapis.com/auth/meetings.space.created');
 meetProvider.addScope('https://www.googleapis.com/auth/meetings.space.readonly');
 meetProvider.addScope('https://www.googleapis.com/auth/meetings.space.settings');
 
-// In-memory token cache
 let cachedAccessToken: string | null = null;
 
-// Silently resolve any pending redirect-based Google Sign-In on boot
 if (typeof window !== 'undefined') {
   getRedirectResult(auth)
     .then((result) => {
@@ -197,7 +218,6 @@ import { getOrCreateGuestUser, AppAuthUser } from './guestSession';
 export type { AppAuthUser };
 export { getOrCreateGuestUser };
 
-// Listen to auth state to clear token on logout and record events
 auth.onAuthStateChanged((user) => {
   if (!user) {
     cachedAccessToken = null;
@@ -223,6 +243,220 @@ export const setCachedAccessToken = (token: string | null) => {
   }
 };
 
+export function formatFirebaseAuthError(error: any): string {
+  const code = String(error?.code || '');
+  switch (code) {
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Try signing in or resetting your password.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/weak-password':
+      return 'Password must be at least 8 characters and include letters and numbers.';
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Incorrect email or password. Please check your credentials and try again.';
+    case 'auth/user-not-found':
+      return 'No Pendo account was found for that email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled or suspended. Please contact Pendo Support.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts detected. Please wait a few minutes before trying again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not yet enabled in Firebase Console → Authentication → Sign-in method.';
+    case 'auth/requires-recent-login':
+      return 'For your security, please sign out and sign back in before deleting your account.';
+    case 'auth/expired-action-code':
+    case 'auth/invalid-action-code':
+      return 'This password reset link is invalid or has expired. Please request a new reset email.';
+    case 'auth/network-request-failed':
+      return 'Network error while reaching authentication servers. Check your connection and retry.';
+    default:
+      return error?.message && !String(error.message).includes('FirebaseError')
+        ? String(error.message)
+        : 'Authentication could not be completed. Please try again.';
+  }
+}
+
+export async function registerWithEmailPassword(params: {
+  email: string;
+  password: string;
+  displayName: string;
+  birthYear: number;
+  birthDate?: string;
+}): Promise<User> {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanName = params.displayName.trim();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  if (cleanName.length < 2) {
+    throw new Error('Display name must be at least 2 characters.');
+  }
+  if (params.password.length < 8) {
+    throw new Error('Password must be at least 8 characters long.');
+  }
+
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, cleanEmail, params.password);
+    await updateProfile(credential.user, { displayName: cleanName }).catch(() => {});
+    await sendEmailVerification(credential.user).catch(() => {});
+
+    // Store private identity fields ONLY in /users/{uid}/private/info (never passwords)
+    await savePrivateUserInfo(credential.user.uid, {
+      email: cleanEmail,
+      birthYear: params.birthYear,
+      birthDate: params.birthDate,
+    }).catch(() => {});
+
+    googleAuthLogger.success('EMAIL_AUTH', 'Registered new Email/Password user and sent verification email', {
+      uid: credential.user.uid,
+    });
+    return credential.user;
+  } catch (err: any) {
+    googleAuthLogger.warn('EMAIL_AUTH', 'Email registration error', { code: err?.code || 'error' });
+    await logSystemErrorToFirestore('email_register', err?.code || 'unknown', formatFirebaseAuthError(err)).catch(() => {});
+    throw new Error(formatFirebaseAuthError(err));
+  }
+}
+
+export async function signInWithEmailPassword(params: {
+  email: string;
+  password: string;
+}): Promise<User> {
+  const cleanEmail = params.email.trim().toLowerCase();
+  if (!cleanEmail || !params.password) {
+    throw new Error('Email and password are required.');
+  }
+
+  try {
+    const credential = await signInWithEmailAndPassword(auth, cleanEmail, params.password);
+    await credential.user.reload().catch(() => {});
+    googleAuthLogger.success('EMAIL_AUTH', 'Email/Password sign-in succeeded', {
+      uid: credential.user.uid,
+      emailVerified: credential.user.emailVerified,
+    });
+    return credential.user;
+  } catch (err: any) {
+    googleAuthLogger.warn('EMAIL_AUTH', 'Email sign-in error', { code: err?.code || 'error' });
+    throw new Error(formatFirebaseAuthError(err));
+  }
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('No signed-in user to verify.');
+  }
+  try {
+    await sendEmailVerification(auth.currentUser);
+  } catch (err: any) {
+    throw new Error(formatFirebaseAuthError(err));
+  }
+}
+
+export async function refreshCurrentAuthUser(): Promise<User | null> {
+  if (!auth.currentUser) return null;
+  await auth.currentUser.reload();
+  return auth.currentUser;
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err: any) {
+    throw new Error(formatFirebaseAuthError(err));
+  }
+}
+
+export async function confirmUserPasswordReset(oobCode: string, newPassword: string): Promise<void> {
+  if (!oobCode.trim()) {
+    throw new Error('Reset code from your email link is required.');
+  }
+  if (newPassword.length < 8) {
+    throw new Error('New password must be at least 8 characters long.');
+  }
+  try {
+    await confirmPasswordReset(auth, oobCode.trim(), newPassword);
+  } catch (err: any) {
+    throw new Error(formatFirebaseAuthError(err));
+  }
+}
+
+export async function uploadProfilePhotoToStorage(
+  uid: string,
+  file: File
+): Promise<{ url: string; usedStorage: boolean }> {
+  const { dataUrl } = await validateAndCompressImage(file, {
+    maxDimension: 1024,
+    maxDataUrlBytes: 180_000,
+  });
+
+  if (!auth.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== uid || isFirestoreOffline()) {
+    return { url: dataUrl, usedStorage: false };
+  }
+
+  try {
+    const storageBundle = await getSafeFirebaseStorageModule();
+    if (!storageBundle) return { url: dataUrl, usedStorage: false };
+    const { storage, storageMod } = storageBundle;
+    const fileId = `photo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`;
+    const targetRef = storageMod.ref(storage, `profiles/${uid}/${fileId}`);
+    await storageMod.uploadString(targetRef, dataUrl, 'data_url');
+    const url = await storageMod.getDownloadURL(targetRef);
+    return { url, usedStorage: true };
+  } catch (err: any) {
+    googleAuthLogger.warn('STORAGE', 'Storage upload unavailable; falling back to compressed profile photo', {
+      code: err?.code || 'unknown',
+    });
+    return { url: dataUrl, usedStorage: false };
+  }
+}
+
+export async function uploadVerificationPhotoToStorage(
+  uid: string,
+  dataUrl: string
+): Promise<{ storagePath?: string; previewDataUrl: string }> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== uid || isFirestoreOffline()) {
+    return { previewDataUrl: dataUrl.slice(0, 190_000) };
+  }
+
+  try {
+    const storageBundle = await getSafeFirebaseStorageModule();
+    if (!storageBundle) return { previewDataUrl: dataUrl.slice(0, 190_000) };
+    const { storage, storageMod } = storageBundle;
+    const storagePath = `verifications/${uid}/ngao_${Date.now()}.jpg`;
+    const targetRef = storageMod.ref(storage, storagePath);
+    await storageMod.uploadString(targetRef, dataUrl, 'data_url');
+    return { storagePath, previewDataUrl: dataUrl.slice(0, 190_000) };
+  } catch {
+    return { previewDataUrl: dataUrl.slice(0, 190_000) };
+  }
+}
+
+export async function resolveVerificationImageUrl(storagePath?: string): Promise<string | null> {
+  if (!storagePath) return null;
+  try {
+    const storageBundle = await getSafeFirebaseStorageModule();
+    if (!storageBundle) return null;
+    return await storageBundle.storageMod.getDownloadURL(storageBundle.storageMod.ref(storageBundle.storage, storagePath));
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteStorageFileByUrl(urlOrPath: string): Promise<void> {
+  if (!urlOrPath || urlOrPath.startsWith('data:')) return;
+  try {
+    const storageBundle = await getSafeFirebaseStorageModule();
+    if (!storageBundle) return;
+    const ref = storageBundle.storageMod.ref(storageBundle.storage, urlOrPath);
+    await storageBundle.storageMod.deleteObject(ref);
+  } catch {}
+}
+
 export const signInWithGoogle = async () => {
   googleAuthLogger.logGoogleSignInStart('popup');
   try {
@@ -247,8 +481,6 @@ export const signInWithGoogle = async () => {
     const code = String(error?.code || '');
     googleAuthLogger.logGoogleSignInFailure(error);
 
-    // If a browser COOP / popup blocker interrupts signInWithPopup, avoid alarming error banners
-    // when silently falling back or handing off to redirect/guest session.
     if (code === 'auth/popup-blocked' && typeof window !== 'undefined' && window.top === window.self) {
       try {
         googleAuthLogger.info('GOOGLE_AUTH', 'Popup blocked; falling back to Google redirect flow');
@@ -257,7 +489,6 @@ export const signInWithGoogle = async () => {
       } catch {}
     }
 
-    // Retry once silently for transient network/COOP errors before falling back to guest session
     if (isTransientOrCoopAuthError(error)) {
       googleAuthLogger.info('GOOGLE_AUTH', 'Silent retry / seamless guest fallback after COOP or network interruption', { code });
     } else if (code === 'auth/unauthorized-domain') {
@@ -337,7 +568,6 @@ export const signOut = async () => {
   }
 };
 
-// Error handling helper
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -377,9 +607,24 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
+export async function logSystemErrorToFirestore(source: string, code: string, message: string): Promise<void> {
+  if (!auth.currentUser || isFirestoreOffline()) return;
+  const errId = `err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    await setDoc(doc(db, 'systemErrors', errId), {
+      id: errId,
+      userId: auth.currentUser.uid,
+      source: source.slice(0, 80),
+      code: String(code || 'unknown').slice(0, 60),
+      message: String(message || '').slice(0, 500),
+      createdAt: Date.now(),
+    });
+  } catch {}
+}
+
 export async function savePrivateUserInfo(
   uid: string,
-  info: { email?: string | null; birthYear?: number | null }
+  info: { email?: string | null; birthYear?: number | null; birthDate?: string | null }
 ): Promise<void> {
   if (!auth.currentUser || auth.currentUser.uid !== uid || isFirestoreOffline()) return;
   const path = `users/${uid}/private/info`;
@@ -390,6 +635,7 @@ export async function savePrivateUserInfo(
         uid,
         ...(info.email ? { email: String(info.email).slice(0, 160) } : {}),
         ...(typeof info.birthYear === 'number' ? { birthYear: info.birthYear } : {}),
+        ...(info.birthDate ? { birthDate: String(info.birthDate).slice(0, 20) } : {}),
         updatedAt: serverTimestamp(),
       },
       { merge: true }
@@ -494,6 +740,7 @@ export async function setAccountStatusInFirestore(
       {
         accountStatus: status,
         isDiscoverable: status === 'ACTIVE',
+        updatedAt: Date.now(),
       },
       { merge: true }
     );
@@ -509,6 +756,7 @@ export async function deleteUserAccountDataInFirestore(): Promise<void> {
   if (!isFirestoreOffline() && !user.isAnonymous) {
     try {
       await deleteDoc(doc(db, 'users', uid, 'private', 'info')).catch(() => {});
+      await deleteDoc(doc(db, 'notificationPreferences', uid)).catch(() => {});
       await deleteDoc(doc(db, 'users', uid));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
@@ -580,7 +828,7 @@ export async function updateReportStatusInFirestore(
     if (suspendTargetUserId && !/^\d+$/.test(suspendTargetUserId)) {
       await setDoc(
         doc(db, 'users', suspendTargetUserId),
-        { suspended: true, isDiscoverable: false },
+        { suspended: true, isDiscoverable: false, updatedAt: Date.now() },
         { merge: true }
       ).catch(() => {});
     }
@@ -600,5 +848,3 @@ export async function updateSupportTicketStatusInFirestore(
     handleFirestoreError(err, OperationType.UPDATE, `supportTickets/${ticketId}`);
   }
 }
-
-

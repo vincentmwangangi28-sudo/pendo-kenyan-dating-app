@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ChatSession, ChatMessage, MatchProfile, UserProfile } from '../types';
+import { ChatSession, ChatMessage, CircleMembership, MatchProfile, UserProfile, ZawadiTransaction } from '../types';
 import { generateIcebreaker, generateDateIdeas, explainMessage } from '../services/geminiService';
-import { safeGetMediaStream, safeGetDisplayMedia, safeCopyToClipboard } from '../services/compat';
+import { safeGetMediaStream, safeGetDisplayMedia } from '../services/compat';
 import { validateAndCompressImage, blobToBoundedAudioDataUrl } from '../services/mediaUtils';
 import { useToast } from './ui/ToastProvider';
 import { SafeAvatar } from './ui/SafeAvatar';
-import { ChevronLeft, Send, Sparkles, MoreVertical, Calendar, Loader2, Video, Phone, Mic, MicOff, VideoOff, PhoneOff, RefreshCw, Monitor, Hand, MonitorOff, Globe, Trash2, Users, Users as UsersIcon, Plus as Plus, PlusCircle, User, Crown, X, SmilePlus, Camera, Gift, ShieldCheck } from 'lucide-react';
+import { ConfirmDialog } from './ui/ConfirmDialog';
+import { ChevronLeft, Send, Sparkles, MoreVertical, Calendar, Loader2, Video, Phone, Mic, MicOff, VideoOff, PhoneOff, RefreshCw, Monitor, Hand, MonitorOff, Globe, Trash2, Users as UsersIcon, Plus as Plus, PlusCircle, User, Crown, X, SmilePlus, Camera, Gift, ShieldCheck, UserMinus } from 'lucide-react';
 
 // --- Video Call Component ---
 interface VideoCallProps {
@@ -594,21 +595,26 @@ export const ChatList: React.FC<ChatListProps> = ({ chats, onSelectChat, onCreat
 };
 
 // --- Chat Room Component ---
-const MOCK_GROUP_MEMBERS = [
-  { id: 'm1', name: 'Kevin', role: 'Admin', photo: 'https://picsum.photos/seed/kevin/100/100' },
-  { id: 'm2', name: 'Sarah', role: 'Member', photo: 'https://picsum.photos/seed/sarah/100/100' },
-  { id: 'm3', name: 'David', role: 'Member', photo: 'https://picsum.photos/seed/david/100/100' },
-  { id: 'm4', name: 'Amina', role: 'Member', photo: 'https://picsum.photos/seed/amina/100/100' },
-  { id: 'm5', name: 'Brian', role: 'Member', photo: 'https://picsum.photos/seed/brian/100/100' },
+const SAMPLE_GROUP_MEMBERS: CircleMembership[] = [
+  { circleId: 'sample', userId: 'm1', userName: 'Kevin', role: 'OWNER', userPhoto: 'https://picsum.photos/seed/kevin/100/100', joinedAt: 0 },
+  { circleId: 'sample', userId: 'm2', userName: 'Sarah', role: 'MEMBER', userPhoto: 'https://picsum.photos/seed/sarah/100/100', joinedAt: 0 },
+  { circleId: 'sample', userId: 'm3', userName: 'Amina', role: 'MEMBER', userPhoto: 'https://picsum.photos/seed/amina/100/100', joinedAt: 0 },
 ];
 
 interface ChatRoomProps {
   session: ChatSession;
   userProfile: UserProfile; 
   matchProfile?: MatchProfile;
+  groupMembers?: CircleMembership[];
+  zawadiHistory?: ZawadiTransaction[];
+  hasMoreMessages?: boolean;
+  loadingOlderMessages?: boolean;
+  onLoadOlderMessages?: () => Promise<void> | void;
   onBack: () => void;
   onSendMessage: (text: string, imageUrl?: string, audioUrl?: string) => void;
+  onSendZawadi?: (giftId: string, giftName: string) => Promise<void> | void;
   onDeleteMessage: (matchId: string, msgId: string) => void;
+  onUnmatchUser?: (targetId: string) => Promise<void> | void;
   onBlockUser?: (matchId: string) => void;
   onOpenReportBlock?: (targetId: string, targetName: string) => void;
   typingUsers?: string[];
@@ -626,7 +632,26 @@ export const KENYAN_GIFTS = [
   { id: 'safari', name: 'Maasai Mara Safari Pass 🦁', price: 'Free', desc: 'A golden weekend safari invite for an unforgettable savannah getaway.', color: 'from-purple-600 to-indigo-800', icon: '🦁' },
 ];
 
-export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchProfile, onBack, onSendMessage, onDeleteMessage, onBlockUser, onOpenReportBlock, typingUsers, onOpenSafetyCheckin, onStartVoiceCall }) => {
+export const ChatRoom: React.FC<ChatRoomProps> = ({
+  session,
+  userProfile,
+  matchProfile,
+  groupMembers,
+  zawadiHistory = [],
+  hasMoreMessages = false,
+  loadingOlderMessages = false,
+  onLoadOlderMessages,
+  onBack,
+  onSendMessage,
+  onSendZawadi,
+  onDeleteMessage,
+  onUnmatchUser,
+  onBlockUser,
+  onOpenReportBlock,
+  typingUsers,
+  onOpenSafetyCheckin,
+  onStartVoiceCall,
+}) => {
   const toast = useToast();
   const [inputText, setInputText] = useState('');
   const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
@@ -640,6 +665,10 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
   const [isInCall, setIsInCall] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
+  const [giftTab, setGiftTab] = useState<'SEND' | 'HISTORY'>('SEND');
+  const [sendingGiftId, setSendingGiftId] = useState<string | null>(null);
+  const [showUnmatchConfirm, setShowUnmatchConfirm] = useState(false);
+  const [isUnmatching, setIsUnmatching] = useState(false);
 
   // Audio Recording State
   const [isRecording, setIsRecording] = useState(false);
@@ -836,6 +865,17 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
   };
 
   const isGroup = session.isGroup;
+  const resolvedGroupMembers =
+    groupMembers && groupMembers.length > 0
+      ? groupMembers
+      : session.isSampleChat
+      ? SAMPLE_GROUP_MEMBERS
+      : [];
+  const memberCountLabel = isGroup
+    ? `${Math.max(resolvedGroupMembers.length, session.participants?.length || 1)} members`
+    : session.isMatched === false
+    ? 'Unmatched connection'
+    : `Online · ${matchProfile?.location || 'Kenya'}`;
 
   return (
     <div className="flex flex-col h-full bg-white relative">
@@ -856,63 +896,129 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
             </button>
             <div className="flex items-center gap-3 mb-6">
               <div className="bg-rose-100 p-3 rounded-full text-rose-600"><UsersIcon size={24} /></div>
-              <div><h3 className="text-xl font-bold text-slate-900 leading-none">Group Members</h3><p className="text-sm text-slate-500 mt-1">{MOCK_GROUP_MEMBERS.length} people</p></div>
+              <div>
+                <h3 className="text-xl font-bold text-slate-900 leading-none">Group Members</h3>
+                <p className="text-sm text-slate-500 mt-1">{memberCountLabel}</p>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto space-y-4 pr-2">
-              {MOCK_GROUP_MEMBERS.map(member => (
-                <div key={member.id} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-xl transition-colors">
-                  <div className="relative">
-                    <img src={member.photo} alt={member.name} className="w-12 h-12 rounded-full object-cover" />
-                    {member.role === 'Admin' && <div className="absolute -top-1 -right-1 bg-amber-400 text-white p-0.5 rounded-full border-2 border-white"><Crown size={10} fill="currentColor" /></div>}
+              {resolvedGroupMembers.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-6">
+                  Active group participants appear here once members join.
+                </p>
+              ) : (
+                resolvedGroupMembers.map(member => (
+                  <div key={member.userId} className="flex items-center gap-3 p-2 hover:bg-slate-50 rounded-xl transition-colors">
+                    <div className="relative">
+                      <SafeAvatar src={member.userPhoto} name={member.userName} className="w-12 h-12 rounded-full object-cover" />
+                      {member.role !== 'MEMBER' && <div className="absolute -top-1 -right-1 bg-amber-400 text-white p-0.5 rounded-full border-2 border-white"><Crown size={10} fill="currentColor" /></div>}
+                    </div>
+                    <div className="flex-1">
+                      <h4 className="font-bold text-slate-900 text-sm">{member.userName}</h4>
+                      <span className={`text-xs px-2 py-0.5 rounded-full inline-block mt-0.5 ${member.role !== 'MEMBER' ? 'bg-amber-100 text-amber-700 font-medium' : 'bg-slate-100 text-slate-500'}`}>
+                        {member.role === 'OWNER' ? 'Admin' : member.role}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex-1"><h4 className="font-bold text-slate-900 text-sm">{member.name}</h4><span className={`text-xs px-2 py-0.5 rounded-full inline-block mt-0.5 ${member.role === 'Admin' ? 'bg-amber-100 text-amber-700 font-medium' : 'bg-slate-100 text-slate-500'}`}>{member.role}</span></div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
             <div className="mt-6 pt-4 border-t border-slate-100"><button onClick={() => setShowGroupMembers(false)} className="w-full bg-slate-100 text-slate-700 font-bold py-3 rounded-xl hover:bg-slate-200 transition-colors">Close</button></div>
           </div>
         </div>
       )}
 
-      {showGiftModal && matchProfile && (
+      {showGiftModal && (
         <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 animate-fade-in">
           <div className="bg-white w-full max-w-sm rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl relative animate-slide-up max-h-[85vh] flex flex-col">
             <button type="button" onClick={() => setShowGiftModal(false)} aria-label="Close Zawadi gift modal" className="absolute top-4 right-4 p-2 hover:bg-slate-100 rounded-full text-slate-500">
               <X size={20} aria-hidden="true" />
             </button>
-            <div className="flex items-center gap-3 mb-4">
+            <div className="flex items-center gap-3 mb-3">
               <div className="bg-rose-100 p-2.5 rounded-full text-rose-600"><Gift size={22} /></div>
               <div>
                 <h3 className="text-lg font-bold text-slate-900 leading-none">Zawadi Courtship Kit</h3>
-                <p className="text-xs text-slate-500 mt-1">Send a charming Kenyan virtual gift — 100% free</p>
+                <p className="text-xs text-slate-500 mt-1">100% Free Kenyan virtual gifts · KES 0 ledger</p>
               </div>
             </div>
-            
-            <div className="flex-1 overflow-y-auto space-y-3 pr-1 py-1 no-scrollbar">
-              {KENYAN_GIFTS.map(gift => (
-                <button
-                  key={gift.id}
-                  onClick={() => {
-                    onSendMessage(`🎁 [gift:${gift.id}] Sent you a ${gift.name}!`);
-                    setShowGiftModal(false);
-                  }}
-                  className="w-full flex items-center gap-4 p-3 bg-slate-50 hover:bg-rose-50 rounded-2xl border border-slate-100 hover:border-rose-100 transition-all text-left group active:scale-[0.98]"
-                >
-                  <span className="text-4xl filter drop-shadow group-hover:scale-110 transition-transform">{gift.icon}</span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <span className="font-bold text-slate-800 text-sm">{gift.name}</span>
-                      <span className="text-xs bg-slate-100 text-slate-600 group-hover:bg-rose-100 group-hover:text-rose-700 font-extrabold px-2 py-0.5 rounded-md transition-colors">{gift.price}</span>
-                    </div>
-                    <p className="text-xs text-slate-500 line-clamp-2">{gift.desc}</p>
-                  </div>
-                </button>
-              ))}
+
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-3">
+              <button
+                type="button"
+                onClick={() => setGiftTab('SEND')}
+                className={`py-1.5 rounded-lg text-xs font-bold ${giftTab === 'SEND' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}
+              >
+                Send Zawadi
+              </button>
+              <button
+                type="button"
+                onClick={() => setGiftTab('HISTORY')}
+                className={`py-1.5 rounded-lg text-xs font-bold ${giftTab === 'HISTORY' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'}`}
+              >
+                History ({zawadiHistory.length})
+              </button>
             </div>
+            
+            {giftTab === 'SEND' ? (
+              <div className="flex-1 overflow-y-auto space-y-3 pr-1 py-1 no-scrollbar">
+                {KENYAN_GIFTS.map(gift => (
+                  <button
+                    key={gift.id}
+                    type="button"
+                    disabled={sendingGiftId !== null}
+                    onClick={async () => {
+                      if (sendingGiftId) return;
+                      setSendingGiftId(gift.id);
+                      try {
+                        if (onSendZawadi) {
+                          await onSendZawadi(gift.id, gift.name);
+                        }
+                        onSendMessage(`🎁 [gift:${gift.id}] Sent you a ${gift.name}!`);
+                        setShowGiftModal(false);
+                      } finally {
+                        setSendingGiftId(null);
+                      }
+                    }}
+                    className="w-full flex items-center gap-4 p-3 bg-slate-50 hover:bg-rose-50 disabled:opacity-60 rounded-2xl border border-slate-100 hover:border-rose-100 transition-all text-left group active:scale-[0.98]"
+                  >
+                    <span className="text-4xl filter drop-shadow group-hover:scale-110 transition-transform">{gift.icon}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between mb-0.5">
+                        <span className="font-bold text-slate-800 text-sm">{gift.name}</span>
+                        <span className="text-xs bg-slate-100 text-slate-600 group-hover:bg-rose-100 group-hover:text-rose-700 font-extrabold px-2 py-0.5 rounded-md transition-colors">
+                          {sendingGiftId === gift.id ? 'Sending...' : 'KES 0 Free'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 line-clamp-2">{gift.desc}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto space-y-2 py-1 no-scrollbar">
+                {zawadiHistory.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-8">
+                    No Virtual Zawadi sent yet. Every gift is KES 0 and logged transparently here.
+                  </p>
+                ) : (
+                  zawadiHistory.map((item) => (
+                    <div key={item.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 truncate">{item.giftName}</p>
+                        <p className="text-[11px] text-slate-500 truncate">To {item.recipientName}</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">
+                        KES 0 Confirmed
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
             
             <div className="mt-4 pt-4 border-t border-slate-100">
               <button onClick={() => setShowGiftModal(false)} className="w-full bg-slate-100 text-slate-700 font-semibold py-3 rounded-xl hover:bg-slate-200 transition-colors text-sm">
-                Cancel
+                Close
               </button>
             </div>
           </div>
@@ -955,7 +1061,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
                 )}
               </h3>
               <span className="text-xs text-emerald-700 font-medium">
-                {isGroup ? `${MOCK_GROUP_MEMBERS.length} members` : `Online · ${matchProfile?.location || 'Kenya'}`}
+                {memberCountLabel}
               </span>
             </div>
           </div>
@@ -1005,6 +1111,18 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
                       className="w-full text-left px-4 py-3 text-xs text-slate-800 hover:bg-slate-50 flex items-center gap-2 font-bold"
                     >
                       <ShieldCheck size={15} className="text-emerald-600" aria-hidden="true" /> Safety Check-In
+                    </button>
+                  )}
+                  {onUnmatchUser && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOptionsMenu(false);
+                        setShowUnmatchConfirm(true);
+                      }}
+                      className="w-full text-left px-4 py-3 text-xs text-amber-800 hover:bg-amber-50 flex items-center gap-2 font-bold"
+                    >
+                      <UserMinus size={15} aria-hidden="true" /> Unmatch {session.matchName}
                     </button>
                   )}
                   <button
@@ -1057,6 +1175,19 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-2 bg-slate-50 overflow-x-hidden">
+        {hasMoreMessages && onLoadOlderMessages && (
+          <div className="flex justify-center pb-2">
+            <button
+              type="button"
+              disabled={loadingOlderMessages}
+              onClick={() => onLoadOlderMessages()}
+              className="px-4 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60 flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            >
+              {loadingOlderMessages && <Loader2 size={12} className="animate-spin" />}
+              <span>{loadingOlderMessages ? 'Loading older messages...' : 'Load Older Messages'}</span>
+            </button>
+          </div>
+        )}
         {session.messages.length === 0 && <div className="text-center mt-8"><div className={`w-24 h-24 bg-rose-100 mx-auto flex items-center justify-center mb-4 ${isGroup ? 'rounded-3xl' : 'rounded-full'}`}><span className="text-4xl">{isGroup ? '👥' : '👋'}</span></div><p className="text-slate-500 text-sm">{isGroup ? `Welcome to the ${session.matchName} group!` : `You matched with ${session.matchName}!`}</p><p className="text-slate-400 text-xs mt-1">Break the ice.</p></div>}
         {session.messages.map((msg) => {
           const activeReactions = localReactions[msg.id] || msg.reactions || {};
@@ -1230,7 +1361,11 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
       </div>
 
       <div className="p-3 bg-white border-t border-slate-100 min-h-[72px] flex items-center">
-        {isRecording ? (
+        {session.isMatched === false ? (
+          <div className="w-full py-2 px-4 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold text-center">
+            This connection has been unmatched. Messaging is disabled.
+          </div>
+        ) : isRecording ? (
           <div className="flex-1 flex items-center justify-between bg-red-50 rounded-full px-4 py-2">
             <div className="flex items-center gap-3">
               <div className="w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse" />
@@ -1300,6 +1435,30 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({ session, userProfile, matchP
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={showUnmatchConfirm}
+        title={`Unmatch ${session.matchName}?`}
+        description="Unmatching removes this connection from your mutual matches and disables further messaging."
+        confirmLabel="Unmatch"
+        tone="danger"
+        isBusy={isUnmatching}
+        onCancel={() => setShowUnmatchConfirm(false)}
+        onConfirm={async () => {
+          if (!onUnmatchUser) return;
+          setIsUnmatching(true);
+          try {
+            const partnerId =
+              matchProfile?.id ||
+              session.participants?.find((p) => p !== userProfile.uid) ||
+              session.matchId;
+            await onUnmatchUser(partnerId);
+            setShowUnmatchConfirm(false);
+          } finally {
+            setIsUnmatching(false);
+          }
+        }}
+      />
     </div>
   );
 };

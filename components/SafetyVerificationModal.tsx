@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, ShieldCheck, Camera, CheckCircle2, Loader2, RefreshCw, MapPin, Phone, Clock, AlertTriangle, Share2, Sparkles, Lock } from 'lucide-react';
-import { UserProfile, SafetyCheckin } from '../types';
+import { X, ShieldCheck, Camera, CheckCircle2, Loader2, RefreshCw, MapPin, Clock, AlertTriangle, Share2, Lock, History } from 'lucide-react';
+import { UserProfile, SafetyCheckin, VerificationHistoryEntry, VerificationRequest } from '../types';
 import { verifyPhotoGesture } from '../services/geminiService';
 import { safeGetMediaStream } from '../services/compat';
 import { db, auth } from '../services/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { safeStorage } from '../services/storage';
 import { useToast } from './ui/ToastProvider';
+import { fetchUserVerificationStatus, submitNgaoVerificationRequest } from '../services/pendoDataService';
 
 interface SafetyVerificationModalProps {
   isOpen: boolean;
@@ -53,9 +54,12 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<'TRUST' | 'CHECKIN'>(initialTab);
 
-  // Camera Selfie Verification State
-  const [cameraStep, setCameraStep] = useState<'IDLE' | 'STREAMING' | 'VERIFYING' | 'VERIFIED' | 'FAILED' | 'NO_CAMERA'>('IDLE');
+  // Camera Selfie Verification State (NEVER auto-approves on client)
+  const [cameraStep, setCameraStep] = useState<'IDLE' | 'STREAMING' | 'VERIFYING' | 'SUBMITTED' | 'FAILED' | 'NO_CAMERA'>('IDLE');
   const [gesture, setGesture] = useState(VERIFICATION_GESTURES[0]);
+  const [consentChecked, setConsentChecked] = useState(false);
+  const [latestRequest, setLatestRequest] = useState<VerificationRequest | null>(null);
+  const [verificationHistory, setVerificationHistory] = useState<VerificationHistoryEntry[]>([]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -75,6 +79,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
   }, [initialTab, defaultMatchName, defaultVenue, isOpen]);
 
   useEffect(() => {
+    if (!isOpen) return;
     const saved = safeStorage.getItem('pendo_active_safety_checkin');
     if (saved) {
       try {
@@ -84,7 +89,17 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
         }
       } catch {}
     }
-  }, [isOpen]);
+
+    const uid = auth.currentUser?.uid || userProfile.uid;
+    if (uid && auth.currentUser && !auth.currentUser.isAnonymous) {
+      fetchUserVerificationStatus(uid)
+        .then(({ latestRequest: lr, history }) => {
+          setLatestRequest(lr);
+          setVerificationHistory(history);
+        })
+        .catch(() => {});
+    }
+  }, [isOpen, userProfile.uid]);
 
   useEffect(() => {
     return () => {
@@ -103,8 +118,15 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
   if (!isOpen) return null;
 
   const trustData = calculateTrustScore(userProfile);
+  const currentStatus = userProfile.isVerified
+    ? 'APPROVED'
+    : latestRequest?.status || userProfile.verificationStatus || 'UNVERIFIED';
 
   const startLiveSelfieCamera = async () => {
+    if (!consentChecked) {
+      toast.error('Please review and accept the private verification notice first.');
+      return;
+    }
     const chosen = VERIFICATION_GESTURES[Math.floor(Math.random() * VERIFICATION_GESTURES.length)];
     setGesture(chosen);
 
@@ -152,17 +174,39 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
     setCameraStep('VERIFYING');
 
     try {
-      const verified = await verifyPhotoGesture(imageBase64, gesture.label);
-      if (verified) {
-        const nextProfile = { ...userProfile, isVerified: true };
-        const recalculated = calculateTrustScore(nextProfile).total;
-        onProfileVerified({ isVerified: true, trustScore: recalculated });
-        setCameraStep('VERIFIED');
-        toast.success('Selfie gesture verified! Pendo Ngao shield unlocked.');
-      } else {
+      const aiPassed = await verifyPhotoGesture(imageBase64, gesture.label).catch(() => false);
+      if (!aiPassed) {
         setCameraStep('FAILED');
+        return;
       }
-    } catch {
+
+      const uid = auth.currentUser?.uid || userProfile.uid || 'guest_user';
+      if (!auth.currentUser || auth.currentUser.isAnonymous) {
+        toast.info('Sign in with Google or Email to submit your selfie for admin review.');
+        setCameraStep('IDLE');
+        return;
+      }
+
+      const req = await submitNgaoVerificationRequest({
+        uid,
+        userName: userProfile.name || 'Pendo Member',
+        method: 'LIVE_SELFIE',
+        selfieDataUrl: imageBase64,
+        aiLivenessPassed: true,
+        aiLivenessNote: `Automated pose match passed for ${gesture.label}; queued for admin review.`,
+      });
+
+      setLatestRequest(req);
+      onProfileVerified({
+        isVerified: false,
+        verificationStatus: 'PENDING',
+        verificationMethod: 'LIVE_SELFIE',
+        verificationSubmittedAt: req.submittedAt,
+      });
+      setCameraStep('SUBMITTED');
+      toast.success('Verification selfie queued for Pendo Admin review.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not submit verification request.');
       setCameraStep('FAILED');
     }
   };
@@ -193,7 +237,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
         body: JSON.stringify(checkin)
       }).catch(() => {});
 
-      if (auth.currentUser) {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
         await setDoc(doc(db, 'safetyCheckins', checkin.id), checkin).catch(() => {});
       }
     } catch (err) {
@@ -210,7 +254,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
     if (!activeCheckin) return;
     const completed: SafetyCheckin = { ...activeCheckin, status: 'SAFE_COMPLETED' };
     try {
-      if (auth.currentUser) {
+      if (auth.currentUser && !auth.currentUser.isAnonymous) {
         await setDoc(doc(db, 'safetyCheckins', activeCheckin.id), completed, { merge: true }).catch(() => {});
       }
     } catch {}
@@ -226,7 +270,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
         <div className="bg-slate-900 text-white p-5 relative">
           <button
             onClick={() => { stopCameraStream(); onClose(); }}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
             aria-label="Close Safety Center"
           >
             <X size={18} />
@@ -242,14 +286,14 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
             {activeTab === 'TRUST' ? 'Explainable Trust Score & Selfie ID' : 'Live Date Safety Check-In'}
           </h2>
           <p className="text-xs text-slate-300 mt-0.5">
-            Real-time selfie pose verification & public date venue check-ins across Kenya
+            Admin-reviewed selfie liveness &amp; public date venue check-ins across Kenya
           </p>
 
           <div className="grid grid-cols-2 gap-2 bg-slate-800 p-1 rounded-xl mt-4">
             <button
               type="button"
               onClick={() => setActiveTab('TRUST')}
-              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'TRUST' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -259,7 +303,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
             <button
               type="button"
               onClick={() => setActiveTab('CHECKIN')}
-              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'CHECKIN' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -280,11 +324,21 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
                       Your Pendo Trust Index
                     </span>
-                    <div className="text-2xl font-black text-slate-900 flex items-center gap-2">
-                      {trustData.total} / 100
-                      {userProfile.isVerified && (
+                    <div className="text-2xl font-black text-slate-900 flex flex-wrap items-center gap-2">
+                      <span>{trustData.total} / 100</span>
+                      {currentStatus === 'APPROVED' && (
                         <span className="text-xs font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md border border-emerald-200 flex items-center gap-1">
                           <CheckCircle2 size={12} /> Verified Kenyan Single
+                        </span>
+                      )}
+                      {currentStatus === 'PENDING' && (
+                        <span className="text-xs font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md border border-amber-200 flex items-center gap-1">
+                          <Clock size={12} /> Pending Review
+                        </span>
+                      )}
+                      {currentStatus === 'REJECTED' && (
+                        <span className="text-xs font-bold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md border border-rose-200 flex items-center gap-1">
+                          <AlertTriangle size={12} /> Resubmit Required
                         </span>
                       )}
                     </div>
@@ -293,6 +347,12 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                     {trustData.total}%
                   </div>
                 </div>
+
+                {currentStatus === 'REJECTED' && (latestRequest?.reviewerReason || userProfile.verificationNote) && (
+                  <div className="mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                    <strong>Reviewer Note:</strong> {latestRequest?.reviewerReason || userProfile.verificationNote}
+                  </div>
+                )}
 
                 <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden mb-3">
                   <div
@@ -317,7 +377,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
               </div>
 
               {/* Live Camera Selfie Verification Box */}
-              {cameraStep === 'IDLE' && (
+              {cameraStep === 'IDLE' && currentStatus !== 'PENDING' && (
                 <div className="border border-slate-200 rounded-2xl p-4 space-y-3 bg-white">
                   <div className="flex items-start gap-3">
                     <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-700 shrink-0">
@@ -325,13 +385,25 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                     </div>
                     <div>
                       <h3 className="text-sm font-bold text-slate-900">
-                        {userProfile.isVerified ? 'Re-Verify Live Camera Selfie' : 'Complete Live Selfie Pose (+30 Trust Pts)'}
+                        {currentStatus === 'APPROVED' ? 'Re-Verify Live Camera Selfie' : 'Submit Live Selfie Verification (+30 Trust Pts)'}
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                        Mimic a random hand gesture on camera. Gemini Vision verifies liveness in seconds—no catfishing allowed on Pendo.
+                        Mimic a random hand gesture on camera. Automated liveness checks run first, then a Pendo Trust moderator approves your Verified badge.
                       </p>
                     </div>
                   </div>
+
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={consentChecked}
+                      onChange={(e) => setConsentChecked(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-emerald-600"
+                    />
+                    <span>
+                      <strong>Private Verification Notice:</strong> Your verification selfie is stored privately for Trust &amp; Safety review only, never displayed publicly on Discovery, and automatically scheduled for deletion within 90 days.
+                    </span>
+                  </label>
 
                   <button
                     type="button"
@@ -340,6 +412,18 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                   >
                     <Camera size={15} /> Launch Live Selfie Verification
                   </button>
+                </div>
+              )}
+
+              {currentStatus === 'PENDING' && cameraStep !== 'SUBMITTED' && (
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl space-y-1.5 text-xs text-amber-950">
+                  <div className="font-extrabold flex items-center gap-1.5">
+                    <Clock size={15} className="text-amber-700" />
+                    <span>Verification Under Admin Review</span>
+                  </div>
+                  <p className="text-amber-800 leading-relaxed">
+                    Your live selfie pose has been queued for Pendo Admin confirmation. You will receive a real-time notification as soon as it is approved.
+                  </p>
                 </div>
               )}
 
@@ -361,7 +445,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                       onClick={handleCaptureAndVerify}
                       className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs rounded-xl shadow-lg cursor-pointer"
                     >
-                      Capture & Verify
+                      Capture &amp; Submit
                     </button>
                   </div>
                 </div>
@@ -370,17 +454,17 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
               {cameraStep === 'VERIFYING' && (
                 <div className="p-8 text-center bg-slate-900 text-white rounded-2xl space-y-3">
                   <Loader2 size={32} className="animate-spin text-emerald-400 mx-auto" />
-                  <div className="text-sm font-bold">Gemini Vision AI Analyzing Liveness Pose...</div>
-                  <p className="text-xs text-slate-400">Checking {gesture.label} gesture authenticity</p>
+                  <div className="text-sm font-bold">Checking Liveness &amp; Submitting Securely...</div>
+                  <p className="text-xs text-slate-400">Verifying {gesture.label} pose authenticity</p>
                 </div>
               )}
 
-              {cameraStep === 'VERIFIED' && (
-                <div className="p-5 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-2">
-                  <CheckCircle2 size={36} className="text-emerald-600 mx-auto" />
-                  <h4 className="text-base font-extrabold text-emerald-950">Selfie Verified! Shield Unlocked</h4>
-                  <p className="text-xs text-emerald-800">
-                    Your profile now displays the Verified Kenyan Single shield and boosted Trust Score.
+              {cameraStep === 'SUBMITTED' && (
+                <div className="p-5 bg-amber-50 border border-amber-200 rounded-2xl text-center space-y-2">
+                  <Clock size={34} className="text-amber-600 mx-auto" />
+                  <h4 className="text-base font-extrabold text-amber-950">Selfie Submitted for Review</h4>
+                  <p className="text-xs text-amber-900">
+                    Your {gesture.label} liveness check passed and is queued for Pendo Admin approval. Verification badges are granted strictly after review.
                   </p>
                 </div>
               )}
@@ -407,7 +491,7 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                   <AlertTriangle size={28} className="text-amber-600 mx-auto" />
                   <h4 className="text-sm font-bold text-amber-950">Camera Access Required</h4>
                   <p className="text-xs text-amber-900 leading-relaxed">
-                    Pendo requires an active front camera frame to issue the Verified Kenyan Single badge so nobody can bypass selfie verification. Allow camera permissions in your browser settings and try again.
+                    Pendo requires an active front camera frame to submit selfie verification so nobody can bypass identity checks. Allow camera permissions in your browser settings and try again.
                   </p>
                   <button
                     type="button"
@@ -416,6 +500,26 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
                   >
                     <RefreshCw size={13} /> Retry Camera Permission
                   </button>
+                </div>
+              )}
+
+              {verificationHistory.length > 0 && (
+                <div className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50 space-y-2">
+                  <h4 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <History size={14} className="text-slate-600" />
+                    <span>Verification Audit History</span>
+                  </h4>
+                  <div className="space-y-1.5">
+                    {verificationHistory.slice(0, 5).map((entry) => (
+                      <div key={entry.id} className="text-[11px] text-slate-700 bg-white border border-slate-200 rounded-lg p-2">
+                        <div className="flex items-center justify-between font-bold">
+                          <span>{entry.action}</span>
+                          <span className="text-slate-400 font-mono">{new Date(entry.createdAt).toLocaleDateString()}</span>
+                        </div>
+                        <p className="text-slate-600 mt-0.5">{entry.note}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

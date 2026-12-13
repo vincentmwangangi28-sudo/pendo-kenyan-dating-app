@@ -1,14 +1,39 @@
 import React, { useState, useRef } from 'react';
 import { UserProfile } from '../types';
 import { Button } from './Button';
-import { enhanceBio, verifyPhotoGesture } from '../services/geminiService';
+import { verifyPhotoGesture } from '../services/geminiService';
 import { safeGetMediaStream } from '../services/compat';
 import { GoogleAccountCard } from './GoogleAccountCard';
 import { KENYAN_VIBE_CIRCLES } from '../src/lib/seoRoutes';
-import { Sparkles, MapPin, Camera, Navigation, Mic, Square, Trash2, ShieldCheck, X, Loader2, CheckCircle2, RefreshCw, Info, Settings, LifeBuoy, AlertTriangle } from 'lucide-react';
+import {
+  Sparkles,
+  MapPin,
+  Camera,
+  Navigation,
+  Mic,
+  Square,
+  Trash2,
+  ShieldCheck,
+  X,
+  Loader2,
+  CheckCircle2,
+  RefreshCw,
+  Info,
+  Settings,
+  LifeBuoy,
+  AlertTriangle,
+  Plus,
+  Clock,
+  Eye,
+} from 'lucide-react';
 import { useToast } from './ui/ToastProvider';
 import { SafeAvatar } from './ui/SafeAvatar';
-import { validateAndCompressImage, blobToBoundedAudioDataUrl } from '../services/mediaUtils';
+import { blobToBoundedAudioDataUrl } from '../services/mediaUtils';
+import { auth, deleteStorageFileByUrl, uploadProfilePhotoToStorage } from '../services/firebase';
+import { calculateProfileCompletion } from '../src/lib/trustScore';
+import { submitNgaoVerificationRequest } from '../services/pendoDataService';
+import { callProfileAiAssist } from '../services/stage3Service';
+import type { ProfileAssistMode, ProfileAssistResult } from '../types';
 
 interface ProfileSetupProps {
   initialProfile: UserProfile;
@@ -51,7 +76,7 @@ const CITY_COORDINATES: Record<string, { lat: number; lng: number }> = {
 };
 
 export const INTERESTS_LIST = [
-  "Safari", "Afrobeats", "Tech", "Cooking", "Football", "Rugby", "Hiking", 
+  "Safari", "Afrobeats", "Tech", "Cooking", "Football", "Rugby", "Hiking",
   "Nyama Choma", "Coffee", "Art", "Politics", "Traveling", "Dancing", "Matatu Culture", "Reggae",
   "Soft Life", "Fine Dining", "Road Trips", "Gym & Fitness", "Brunch", "Jazz & Wine"
 ];
@@ -77,17 +102,22 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   const [profile, setProfile] = useState<UserProfile>(() => ({
     ...initialProfile,
     interests: initialProfile?.interests || [],
-    languages: initialProfile?.languages || []
+    languages: initialProfile?.languages || [],
+    photoUrls: initialProfile?.photoUrls || (initialProfile?.photoUrl ? [initialProfile.photoUrl] : []),
   }));
   const [ageAttested, setAgeAttested] = useState<boolean>(initialProfile?.ageAttested18Plus !== false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isEnhancing, setIsEnhancing] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [enhancementSuccess, setEnhancementSuccess] = useState(false);
   const [justPolished, setJustPolished] = useState(false);
+  const [aiAssistMode, setAiAssistMode] = useState<ProfileAssistMode | null>(null);
+  const [pendingAiDraft, setPendingAiDraft] = useState<ProfileAssistResult | null>(null);
   const [gettingLocation, setGettingLocation] = useState(false);
-  const [usingGps, setUsingGps] = useState(!!initialProfile.coordinates);
+  const [usingGps, setUsingGps] = useState(initialProfile.locationPrivacyMode === 'PRECISE' && !!initialProfile.coordinates);
   const [showGpsTooltip, setShowGpsTooltip] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   // Audio Recording State
   const [isRecording, setIsRecording] = useState(false);
@@ -97,10 +127,12 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
 
   // Verification State
   const [showVerificationModal, setShowVerificationModal] = useState(false);
-  const [verificationStep, setVerificationStep] = useState<'idle' | 'camera' | 'verifying' | 'success' | 'failed'>('idle');
+  const [verificationStep, setVerificationStep] = useState<'idle' | 'camera' | 'verifying' | 'submitted' | 'failed'>('idle');
   const [targetGesture, setTargetGesture] = useState(VERIFICATION_GESTURES[0]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const completion = calculateProfileCompletion(profile);
 
   const handleInterestToggle = (interest: string) => {
     setProfile(prev => {
@@ -109,7 +141,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
       if (exists) {
         return { ...prev, interests: currentInterests.filter(i => i !== interest) };
       }
-      if (currentInterests.length >= 5) return prev; // Max 5
+      if (currentInterests.length >= 5) return prev;
       return { ...prev, interests: [...currentInterests, interest] };
     });
   };
@@ -126,35 +158,172 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   };
 
   const handleAIEnhance = async () => {
-    if (!profile.bio) return;
+    await handleProfileAiStudio('ENHANCE_BIO');
+  };
+
+  const handleProfileAiStudio = async (mode: ProfileAssistMode) => {
+    if (isEnhancing) return;
     setIsEnhancing(true);
+    setAiAssistMode(mode);
     setEnhancementSuccess(false);
     try {
-        const newBio = await enhanceBio(profile.bio, profile.interests, profile.name);
-        setProfile(prev => ({ ...prev, bio: newBio }));
-        setEnhancementSuccess(true);
-        setJustPolished(true);
-        setTimeout(() => setEnhancementSuccess(false), 2000);
-        setTimeout(() => setJustPolished(false), 1000);
-    } catch (e) {
-        console.error(e);
+      const isSignedIn = Boolean(auth.currentUser && !auth.currentUser.isAnonymous);
+      if (isSignedIn) {
+        const result = await callProfileAiAssist({
+          mode,
+          targetLanguage: mode === 'TRANSLATE_EN_SW'
+            ? (/\b(mimi|nina|napenda|kutana|kenya|rafiki|maisha)\b/i.test(profile.bio || '') ? 'en' : 'sw')
+            : undefined,
+          profile,
+        });
+        setPendingAiDraft(result);
+        return;
+      }
+
+      // Guest/local preview fallback grounded strictly in user-supplied fields
+      const baseFields = {
+        requiresUserApproval: true as const,
+        aiGenerated: true as const,
+        fallbackUsed: true,
+        cached: false,
+        model: 'local-preview',
+        estimatedCostUsd: 0,
+        remainingDailyQuota: 20,
+      };
+
+      if (mode === 'SUGGEST_INTERESTS') {
+        const current = new Set(profile.interests || []);
+        const available = INTERESTS_LIST.filter((item) => !current.has(item));
+        const picked = available.slice(0, Math.max(0, 5 - current.size));
+        setPendingAiDraft({
+          ...baseFields,
+          mode,
+          originalText: (profile.interests || []).join(', '),
+          previewText: '',
+          suggestedInterests: picked,
+          notes: ['Guest preview based on open Kenyan interest slots. Approve to add them.'],
+        });
+        return;
+      }
+
+      if (mode === 'TRANSLATE_EN_SW') {
+        const base = (profile.bio || '').trim();
+        const isSwahili = /\b(mimi|nina|napenda|kutana|kenya|rafiki|maisha)\b/i.test(base);
+        const translated = isSwahili
+          ? `Based in ${profile.location || 'Kenya'}. ${base || 'Looking for genuine connections.'}`
+          : `Niko ${profile.location || 'Kenya'}. ${base || 'Natafuta uhusiano wa kweli na mazungumzo mazuri.'}`;
+        setPendingAiDraft({
+          ...baseFields,
+          mode,
+          originalText: base,
+          previewText: translated,
+          suggestedInterests: [],
+          translationLang: isSwahili ? 'en' : 'sw',
+          notes: ['Local English ↔ Kiswahili preview. Review and apply only if accurate.'],
+        });
+        return;
+      }
+
+      const baseBio = (profile.bio || '').trim();
+      const city = profile.location || 'Kenya';
+      const interestsText =
+        profile.interests && profile.interests.length > 0
+          ? profile.interests.slice(0, 3).join(', ')
+          : 'good conversation & weekend plans';
+      const polished =
+        mode === 'CLARITY_GRAMMAR'
+          ? (baseBio || `Based in ${city}, looking for genuine connections.`)
+              .replace(/\s+/g, ' ')
+              .replace(/(^\w|[.!?]\s+\w)/g, (m) => m.toUpperCase())
+              .trim()
+          : baseBio
+          ? `${baseBio.replace(/\s+/g, ' ').trim()} Based in ${city}, enjoying ${interestsText}${profile.vibeCircle ? ` (${profile.vibeCircle})` : ''}. Looking for genuine connections.`
+          : `Based in ${city} and looking for meaningful, respectful connections. Enjoying ${interestsText}.`;
+
+      setPendingAiDraft({
+        ...baseFields,
+        mode,
+        originalText: profile.bio || '',
+        previewText: polished,
+        suggestedInterests: [],
+        notes: ['Preview draft grounded in your entered city and interests. Nothing saves until you confirm.'],
+      });
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not generate profile suggestion right now.');
     } finally {
-        setIsEnhancing(false);
+      setIsEnhancing(false);
+      setAiAssistMode(null);
     }
   };
 
-  const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleApplyAiDraft = () => {
+    if (!pendingAiDraft) return;
+    setProfile((prev) => {
+      const nextBio = pendingAiDraft.previewText ? pendingAiDraft.previewText.trim() : prev.bio;
+      let nextInterests = prev.interests || [];
+      if (pendingAiDraft.suggestedInterests && pendingAiDraft.suggestedInterests.length > 0) {
+        const merged = [...nextInterests];
+        for (const item of pendingAiDraft.suggestedInterests) {
+          if (merged.length >= 5) break;
+          if (!merged.includes(item)) merged.push(item);
+        }
+        nextInterests = merged;
+      }
+      return { ...prev, bio: nextBio, interests: nextInterests };
+    });
+    setPendingAiDraft(null);
+    setEnhancementSuccess(true);
+    setJustPolished(true);
+    toast.success('AI draft applied to your profile form. Click Save when ready.');
+    setTimeout(() => setEnhancementSuccess(false), 2000);
+    setTimeout(() => setJustPolished(false), 1200);
+  };
+
+  const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>, asGalleryItem = false) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const uid = auth.currentUser?.uid || profile.uid || 'guest_user';
+    setIsUploadingPhoto(true);
     try {
-      const { dataUrl } = await validateAndCompressImage(file);
-      setProfile((prev) => ({ ...prev, photoUrl: dataUrl }));
-      toast.success('Profile photo updated and compressed for fast Kenyan mobile loading.');
+      const { url, usedStorage } = await uploadProfilePhotoToStorage(uid, file);
+      setProfile((prev) => {
+        const existingPhotos = Array.isArray(prev.photoUrls) ? prev.photoUrls : [];
+        if (asGalleryItem) {
+          const nextGallery = [...existingPhotos.filter((p) => p !== url), url].slice(0, 6);
+          return {
+            ...prev,
+            photoUrl: prev.photoUrl || url,
+            photoUrls: nextGallery,
+          };
+        }
+        const nextGallery = [url, ...existingPhotos.filter((p) => p !== url && p !== prev.photoUrl)].slice(0, 6);
+        return { ...prev, photoUrl: url, photoUrls: nextGallery };
+      });
+      toast.success(
+        usedStorage
+          ? 'Photo uploaded securely to Firebase Storage.'
+          : 'Profile photo updated and compressed for fast Kenyan mobile loading.'
+      );
     } catch (err: any) {
       toast.error(err?.message || 'Could not process selected photo.');
     } finally {
+      setIsUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (galleryInputRef.current) galleryInputRef.current.value = '';
     }
+  };
+
+  const handleRemoveGalleryPhoto = async (photoToRemove: string) => {
+    await deleteStorageFileByUrl(photoToRemove);
+    setProfile((prev) => {
+      const remaining = (prev.photoUrls || []).filter((p) => p !== photoToRemove);
+      return {
+        ...prev,
+        photoUrls: remaining,
+        photoUrl: prev.photoUrl === photoToRemove ? (remaining[0] || '') : prev.photoUrl,
+      };
+    });
+    toast.info('Photo removed from profile.');
   };
 
   const triggerFileInput = () => {
@@ -165,23 +334,21 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
     const city = e.target.value;
     let newCoords = profile.coordinates;
 
-    // If not explicitly using GPS, update coordinates based on city center
     if (!usingGps) {
-        if (city && CITY_COORDINATES[city]) {
-            newCoords = {
-                latitude: CITY_COORDINATES[city].lat,
-                longitude: CITY_COORDINATES[city].lng
-            };
-        } else {
-            // Clear coordinates if city is deselected and GPS is off
-            newCoords = undefined;
-        }
+      if (city && CITY_COORDINATES[city]) {
+        newCoords = {
+          latitude: CITY_COORDINATES[city].lat,
+          longitude: CITY_COORDINATES[city].lng
+        };
+      } else {
+        newCoords = undefined;
+      }
     }
-    
+
     setProfile({
-        ...profile, 
-        location: city,
-        coordinates: newCoords
+      ...profile,
+      location: city,
+      coordinates: newCoords
     });
   };
 
@@ -195,6 +362,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
       (position) => {
         setProfile(prev => ({
           ...prev,
+          locationPrivacyMode: 'PRECISE',
           coordinates: {
             latitude: position.coords.latitude,
             longitude: position.coords.longitude
@@ -205,16 +373,13 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
         toast.success("Location updated for local Kenyan discovery.");
       },
       (error: any) => {
-        console.error("Error getting location:", error);
         let msg = "Unable to retrieve your location.";
         if (error.code === 1) {
-            msg = "Location permission denied. You can still match accurately by choosing your city above.";
+          msg = "Location permission denied. You can still match accurately by choosing your city above.";
         } else if (error.code === 2) {
-            msg = "Location information is unavailable. Ensure GPS is enabled.";
+          msg = "Location information is unavailable. Ensure GPS is enabled.";
         } else if (error.code === 3) {
-            msg = "Location request timed out. Please try again.";
-        } else if (error.message) {
-            msg = `Location error: ${error.message}`;
+          msg = "Location request timed out. Please try again.";
         }
         toast.warning(msg);
         setGettingLocation(false);
@@ -225,17 +390,17 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
 
   const handleRemoveLocation = () => {
     setUsingGps(false);
-    // Revert to city coordinates if available
     if (profile.location && CITY_COORDINATES[profile.location]) {
-         setProfile(prev => ({ 
-             ...prev, 
-             coordinates: {
-                 latitude: CITY_COORDINATES[profile.location].lat,
-                 longitude: CITY_COORDINATES[profile.location].lng
-             } 
-         }));
+      setProfile(prev => ({
+        ...prev,
+        locationPrivacyMode: 'CITY_ONLY',
+        coordinates: {
+          latitude: CITY_COORDINATES[profile.location].lat,
+          longitude: CITY_COORDINATES[profile.location].lng
+        }
+      }));
     } else {
-        setProfile(prev => ({ ...prev, coordinates: undefined }));
+      setProfile(prev => ({ ...prev, locationPrivacyMode: 'CITY_ONLY', coordinates: undefined }));
     }
   };
 
@@ -271,8 +436,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
 
       recorder.start();
       setIsRecording(true);
-    } catch (error) {
-      console.error("Error accessing microphone:", error);
+    } catch {
       toast.warning("Microphone access is blocked or unavailable in this browser.");
     }
   };
@@ -289,7 +453,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
     setProfile(prev => ({ ...prev, voiceUrl: undefined }));
   };
 
-  // --- Verification Handlers ---
+  // --- Verification Handlers (Submits PENDING request; Admin confirms badge) ---
   const startVerification = async () => {
     const randomGesture = VERIFICATION_GESTURES[Math.floor(Math.random() * VERIFICATION_GESTURES.length)];
     setTargetGesture(randomGesture);
@@ -304,8 +468,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
-    } catch (err) {
-      console.error("Camera error:", err);
+    } catch {
       toast.warning("Camera permission is required for live selfie gesture verification.");
       setShowVerificationModal(false);
       setVerificationStep('idle');
@@ -315,19 +478,17 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   const captureAndVerify = async () => {
     if (!videoRef.current || !canvasRef.current) return;
 
-    // Draw video frame to canvas
     const video = videoRef.current;
     const canvas = canvasRef.current;
     const context = canvas.getContext('2d');
-    
+
     if (context) {
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
       const imageBase64 = canvas.toDataURL('image/jpeg', 0.8);
-      
-      // Stop camera stream
+
       const stream = video.srcObject as MediaStream;
       stream?.getTracks().forEach(track => track.stop());
 
@@ -336,11 +497,26 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
       const isMatch = await verifyPhotoGesture(imageBase64, targetGesture.label);
 
       if (isMatch) {
-        setVerificationStep('success');
-        setProfile(prev => ({ ...prev, isVerified: true }));
+        const uid = auth.currentUser?.uid || profile.uid || 'guest_user';
+        await submitNgaoVerificationRequest({
+          uid,
+          userName: profile.name || 'Pendo Member',
+          method: 'LIVE_SELFIE',
+          selfieDataUrl: imageBase64,
+          aiLivenessPassed: true,
+          aiLivenessNote: `Gesture ${targetGesture.label} passed liveness pre-check.`,
+        }).catch(() => {});
+
+        setVerificationStep('submitted');
+        setProfile(prev => ({
+          ...prev,
+          verificationStatus: 'PENDING',
+          verificationSubmittedAt: Date.now(),
+        }));
+        toast.success('Verification selfie submitted to Admin review queue!');
         setTimeout(() => {
           setShowVerificationModal(false);
-        }, 3000); // 3 seconds to celebrate
+        }, 2500);
       } else {
         setVerificationStep('failed');
       }
@@ -348,7 +524,6 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   };
 
   const closeVerification = () => {
-    // Ensure stream is stopped
     if (videoRef.current && videoRef.current.srcObject) {
       const stream = videoRef.current.srcObject as MediaStream;
       stream.getTracks().forEach(track => track.stop());
@@ -357,72 +532,187 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
     setVerificationStep('idle');
   };
 
+  const verifStatus = profile.isVerified
+    ? 'APPROVED'
+    : profile.verificationStatus || 'UNVERIFIED';
+
   return (
-    <div className="max-w-md mx-auto p-6 pb-24">
-      <div className="text-center mb-8">
-        <h2 className="text-2xl font-bold text-slate-900">Create Your Profile</h2>
-        <p className="text-slate-500">Let's introduce you to the Pendo community.</p>
+    <div className="max-w-lg mx-auto p-6 pb-24">
+      <div className="text-center mb-6">
+        <h2 className="text-2xl font-bold text-slate-900">Your Pendo Profile</h2>
+        <p className="text-slate-500 text-sm">Keep your details honest and complete for stronger Kenyan matches.</p>
+      </div>
+
+      {/* Profile Completion Meter */}
+      <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            Profile Completion
+          </span>
+          <span className="text-sm font-black text-rose-600">{completion.percent}%</span>
+        </div>
+        <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-rose-500 to-emerald-500 transition-all duration-300"
+            style={{ width: `${completion.percent}%` }}
+          />
+        </div>
+        {completion.missingLabels.length > 0 && (
+          <p className="text-[11px] text-slate-500 mt-2">
+            Next to boost visibility: <span className="font-semibold text-slate-700">{completion.missingLabels.slice(0, 2).join(' · ')}</span>
+          </p>
+        )}
       </div>
 
       <div className="space-y-6">
-        {/* Photo Upload */}
-        <div className="flex justify-center">
+        {/* Primary Photo Upload */}
+        <div className="flex flex-col items-center gap-3">
           <div className="relative group cursor-pointer" onClick={triggerFileInput}>
-            <div className={`w-32 h-32 rounded-full overflow-hidden border-4 shadow-xl bg-slate-100 relative transition-colors duration-300 ${profile.isVerified ? 'border-blue-500 ring-4 ring-blue-100' : 'border-white'}`}>
+            <div className={`w-32 h-32 rounded-full overflow-hidden border-4 shadow-xl bg-slate-100 relative transition-colors duration-300 ${profile.isVerified ? 'border-emerald-500 ring-4 ring-emerald-100' : 'border-white'}`}>
               <SafeAvatar src={profile.photoUrl} alt={profile.name || 'Profile'} name={profile.name || 'Pendo'} className="w-full h-full object-cover" />
               <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                <span className="text-white text-xs font-medium">Change</span>
+                <span className="text-white text-xs font-medium">{isUploadingPhoto ? 'Uploading...' : 'Change'}</span>
               </div>
             </div>
-            
+
             {profile.isVerified && (
-              <div className="absolute top-0 right-0 bg-blue-500 text-white p-1.5 rounded-full border-2 border-white shadow-sm z-10" title="Verified Profile">
+              <div className="absolute top-0 right-0 bg-emerald-500 text-white p-1.5 rounded-full border-2 border-white shadow-sm z-10" title="Admin-Verified Pendo Ngao Profile">
                 <ShieldCheck size={16} fill="currentColor" />
               </div>
             )}
-            
-            <button 
+
+            <button
               type="button"
               aria-label="Upload profile photo"
-              className="absolute bottom-0 right-0 bg-rose-600 p-2 rounded-full text-white shadow-lg hover:bg-rose-700 transition-colors z-10"
+              disabled={isUploadingPhoto}
+              className="absolute bottom-0 right-0 bg-rose-600 p-2.5 rounded-full text-white shadow-lg hover:bg-rose-700 transition-colors z-10"
             >
-              <Camera size={20} aria-hidden="true" />
+              {isUploadingPhoto ? <Loader2 size={18} className="animate-spin" /> : <Camera size={18} aria-hidden="true" />}
             </button>
-            <input 
+            <input
               ref={fileInputRef}
               type="file"
               accept="image/jpeg,image/png,image/webp"
               aria-label="Upload profile photo file"
               className="hidden"
-              onChange={handlePhotoUpload}
+              onChange={(e) => handlePhotoUpload(e, false)}
             />
+          </div>
+
+          {/* Multi-photo gallery strip */}
+          <div className="w-full">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-bold text-slate-600">Profile Gallery ({(profile.photoUrls || []).length}/6)</span>
+              {(profile.photoUrls || []).length < 6 && (
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="text-xs font-bold text-rose-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus size={13} /> Add Photo
+                </button>
+              )}
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                aria-label="Add gallery photo"
+                className="hidden"
+                onChange={(e) => handlePhotoUpload(e, true)}
+              />
+            </div>
+            {(profile.photoUrls || []).length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {(profile.photoUrls || []).map((url, idx) => (
+                  <div key={`${idx}_${url.slice(0, 24)}`} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                    <img src={url} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveGalleryPhoto(url)}
+                      aria-label={`Remove photo ${idx + 1}`}
+                      className="absolute top-1 right-1 p-1 rounded-full bg-black/60 text-white hover:bg-rose-600 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                    {url === profile.photoUrl && (
+                      <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-bold text-white">
+                        Primary
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Verification Section */}
-        <div className={`border rounded-xl p-4 flex items-center justify-between transition-colors duration-300 ${profile.isVerified ? 'bg-blue-50 border-blue-200' : 'bg-slate-50 border-slate-200'}`}>
+        {/* Ngao Verification Status Card */}
+        <div className={`border rounded-xl p-4 flex items-center justify-between gap-3 transition-colors duration-300 ${
+          verifStatus === 'APPROVED'
+            ? 'bg-emerald-50 border-emerald-200'
+            : verifStatus === 'PENDING'
+            ? 'bg-amber-50 border-amber-200'
+            : verifStatus === 'REJECTED'
+            ? 'bg-rose-50 border-rose-200'
+            : 'bg-slate-50 border-slate-200'
+        }`}>
           <div>
-             <h3 className={`font-bold flex items-center gap-1 ${profile.isVerified ? 'text-blue-900' : 'text-slate-900'}`}>
-               <ShieldCheck size={18} className={profile.isVerified ? "text-blue-600" : "text-slate-400"} /> 
-               {profile.isVerified ? "Profile Verified" : "Get Verified"}
-             </h3>
-             <p className={`text-xs mt-1 ${profile.isVerified ? 'text-blue-700' : 'text-slate-500'}`}>
-               {profile.isVerified ? "You have a trusted badge on your profile." : "Take a quick selfie to earn a trusted badge."}
-             </p>
+            <h3 className="font-bold text-sm flex items-center gap-1.5 text-slate-900">
+              <ShieldCheck size={18} className={verifStatus === 'APPROVED' ? "text-emerald-600" : "text-slate-500"} />
+              {verifStatus === 'APPROVED' && 'Ngao Verified Member'}
+              {verifStatus === 'PENDING' && 'Verification Pending Review'}
+              {verifStatus === 'REJECTED' && 'Verification Needs Resubmission'}
+              {verifStatus === 'UNVERIFIED' && 'Pendo Ngao Verification'}
+            </h3>
+            <p className="text-xs mt-1 text-slate-600">
+              {verifStatus === 'APPROVED' && 'Confirmed by Pendo Admin review.'}
+              {verifStatus === 'PENDING' && 'Your private selfie was received and is awaiting Admin confirmation.'}
+              {verifStatus === 'REJECTED' && (profile.verificationNote || 'Please submit a clear front-camera gesture selfie.')}
+              {verifStatus === 'UNVERIFIED' && 'Submit a live gesture selfie for Admin verification review.'}
+            </p>
           </div>
-          {profile.isVerified ? (
-             <span className="bg-blue-100 text-blue-700 text-xs font-bold px-3 py-1.5 rounded-full border border-blue-200 flex items-center gap-1">
-               <CheckCircle2 size={12} /> Verified
-             </span>
+          {verifStatus === 'APPROVED' ? (
+            <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-3 py-1.5 rounded-full border border-emerald-200 flex items-center gap-1 shrink-0">
+              <CheckCircle2 size={12} /> Verified
+            </span>
+          ) : verifStatus === 'PENDING' ? (
+            <span className="bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1.5 rounded-full border border-amber-200 flex items-center gap-1 shrink-0">
+              <Clock size={12} /> Pending
+            </span>
           ) : (
-            <button 
+            <button
               type="button"
               onClick={startVerification}
-              className="bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-full hover:bg-slate-800 shadow-md transition-colors cursor-pointer"
+              className="bg-slate-900 text-white text-xs font-bold px-4 py-2.5 min-h-[44px] rounded-xl hover:bg-slate-800 shadow-md transition-colors cursor-pointer shrink-0"
             >
               Verify Me
             </button>
           )}
+        </div>
+
+        {/* Profile Discovery Visibility Toggle */}
+        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Eye size={18} className="text-rose-600 mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-slate-900">Show My Profile in Discovery</p>
+              <p className="text-xs text-slate-600">
+                Turn off anytime to pause discovery without losing existing matches.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={profile.isDiscoverable !== false}
+            aria-label="Toggle Profile Discovery Visibility"
+            onClick={() => setProfile(prev => ({ ...prev, isDiscoverable: prev.isDiscoverable === false }))}
+            className={`min-h-[44px] min-w-[72px] px-3 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
+              profile.isDiscoverable !== false ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+            }`}
+          >
+            {profile.isDiscoverable !== false ? 'Visible' : 'Hidden'}
+          </button>
         </div>
 
         {/* Basic Info */}
@@ -684,15 +974,15 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
                     : 'bg-rose-100 text-rose-800 hover:bg-rose-200'
               }`}
             >
-              {isEnhancing ? (
+              {isEnhancing && aiAssistMode === 'ENHANCE_BIO' ? (
                   <>
                     <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                    Polishing...
+                    Drafting...
                   </>
               ) : enhancementSuccess ? (
                   <>
                     <CheckCircle2 size={14} aria-hidden="true" />
-                    Polished!
+                    Applied!
                   </>
               ) : (
                   <>
@@ -701,6 +991,79 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
                   </>
               )}
             </button>
+          </div>
+
+          {/* Stage 3 Module 4: Pendo AI Profile Studio (Explicit Preview & Confirmation) */}
+          <div className="mt-3 p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                <Sparkles size={14} className="text-indigo-600" aria-hidden="true" />
+                Pendo AI Profile Studio
+              </span>
+              <span className="text-[10px] font-bold text-indigo-700">
+                Preview only · Saves after your confirmation
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { mode: 'ENHANCE_BIO', label: 'Enhance Bio' },
+                  { mode: 'CLARITY_GRAMMAR', label: 'Clarity & Grammar' },
+                  { mode: 'TRANSLATE_EN_SW', label: 'EN ↔ Kiswahili' },
+                  { mode: 'SUGGEST_INTERESTS', label: 'Suggest Hobbies' },
+                ] as const
+              ).map((action) => (
+                <button
+                  key={action.mode}
+                  type="button"
+                  disabled={isEnhancing}
+                  onClick={() => handleProfileAiStudio(action.mode)}
+                  className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isEnhancing && aiAssistMode === action.mode ? 'Working...' : action.label}
+                </button>
+              ))}
+            </div>
+
+            {pendingAiDraft && (
+              <div className="bg-white rounded-xl border border-indigo-300 p-3 space-y-2.5 animate-fade-in">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                  <span>AI Draft Preview · Confirm Before Applying</span>
+                  {pendingAiDraft.fallbackUsed && <span className="text-amber-700">Offline/Fallback Draft</span>}
+                </div>
+                {pendingAiDraft.previewText && (
+                  <p className="text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-2.5 leading-relaxed">
+                    {pendingAiDraft.previewText}
+                  </p>
+                )}
+                {pendingAiDraft.suggestedInterests && pendingAiDraft.suggestedInterests.length > 0 && (
+                  <p className="text-xs text-slate-800">
+                    <span className="font-bold">Suggested Interests:</span>{' '}
+                    {pendingAiDraft.suggestedInterests.join(' · ')}
+                  </p>
+                )}
+                {pendingAiDraft.notes && pendingAiDraft.notes.length > 0 && (
+                  <p className="text-[11px] text-slate-500">{pendingAiDraft.notes.join(' · ')}</p>
+                )}
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleApplyAiDraft}
+                    className="min-h-[36px] px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Apply Draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingAiDraft(null)}
+                    className="min-h-[36px] px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -884,7 +1247,10 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
               name: cleanName,
               ageVerified: true,
               ageAttested18Plus: true,
+              profileCompletionPercent: completion.percent,
               birthYear: new Date().getFullYear() - profile.age,
+              coordinates: usingGps ? profile.coordinates : undefined,
+              locationPrivacyMode: usingGps ? 'PRECISE' : 'CITY_ONLY',
             });
           }}
           className="w-full mt-2"
@@ -957,17 +1323,17 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
                   <Loader2 size={48} className="animate-spin text-blue-500 mb-6 relative z-10" />
                 </div>
                 <h3 className="text-xl font-bold mb-2">Analyzing Gesture...</h3>
-                <p className="text-slate-400">Our AI is verifying your pose.</p>
+                <p className="text-slate-400">Checking live pose before queueing for Admin confirmation.</p>
               </div>
             )}
             
-            {verificationStep === 'success' && (
-               <div className="h-[450px] flex flex-col items-center justify-center p-8 bg-gradient-to-br from-green-500 to-emerald-600 text-white text-center">
-                 <div className="w-24 h-24 bg-white text-green-500 rounded-full flex items-center justify-center mb-6 shadow-2xl animate-[bounce_1s_infinite]">
-                   <ShieldCheck size={48} />
+            {verificationStep === 'submitted' && (
+               <div className="h-[450px] flex flex-col items-center justify-center p-8 bg-gradient-to-br from-amber-500 to-orange-600 text-white text-center">
+                 <div className="w-24 h-24 bg-white text-amber-600 rounded-full flex items-center justify-center mb-6 shadow-2xl">
+                   <Clock size={48} />
                  </div>
-                 <h3 className="text-3xl font-bold mb-2">You're Verified!</h3>
-                 <p className="text-green-100 text-lg">Your profile now has the trusted badge.</p>
+                 <h3 className="text-2xl font-bold mb-2">Submitted for Review</h3>
+                 <p className="text-amber-50 text-sm">Liveness check passed! An administrator will review and issue your Ngao Verified badge shortly.</p>
                </div>
             )}
             

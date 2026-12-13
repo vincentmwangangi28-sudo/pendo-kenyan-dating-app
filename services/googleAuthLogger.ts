@@ -1,7 +1,7 @@
 import { safeStorage } from './storage';
 
 export type LogLevel = 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR' | 'DEBUG';
-export type LogCategory = 'GOOGLE_AUTH' | 'GOOGLE_OAUTH' | 'GOOGLE_MEET' | 'FIRESTORE' | 'SECURITY' | 'SESSION';
+export type LogCategory = 'GOOGLE_AUTH' | 'GOOGLE_OAUTH' | 'GOOGLE_MEET' | 'FIRESTORE' | 'SECURITY' | 'SESSION' | 'EMAIL_AUTH' | 'STORAGE';
 
 export interface GoogleLogEntry {
   id: string;

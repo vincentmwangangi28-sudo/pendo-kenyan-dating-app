@@ -31,6 +31,7 @@ import {
   VALID_SUPPORT_STATUSES,
 } from "../src/lib/backendSecurity.ts";
 import type { AppNotification, SupportTicket, UserReport } from "../types.ts";
+import { createStage3Router } from "../src/routes/stage3Router.ts";
 
 const app = express();
 app.use(vercelRewriteUrlMiddleware);
@@ -502,6 +503,8 @@ app.post("/api/indexnow/submit", async (req, res) => {
     return res.status(500).json({ error: err.message || "Failed to notify IndexNow" });
   }
 });
+
+app.use(createStage3Router());
 
 app.use((_req, res) => {
   return res.status(404).json({ error: "API endpoint not found" });

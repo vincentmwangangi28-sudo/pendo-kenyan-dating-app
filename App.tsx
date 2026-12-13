@@ -1,10 +1,27 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import { UserProfile, MatchProfile, AppView, ChatSession, ChatMessage, GroupProfile, HangoutSpot, AppNotification, ReportReason, SupportTicket } from './types';
+import {
+  UserProfile,
+  MatchProfile,
+  AppView,
+  ChatSession,
+  ChatMessage,
+  GroupProfile,
+  HangoutSpot,
+  AppNotification,
+  ReportReason,
+  SupportTicket,
+  MatchRecord,
+  CircleCommunity,
+  CircleMembership,
+  BoostTransaction,
+  ZawadiTransaction,
+  RecommendationWeights,
+} from './types';
 import { GoogleAuthButton } from './components/GoogleAuthButton';
 import { AuthNotification } from './components/AuthNotification';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { AdSenseBanner } from './components/AdSenseBanner';
-import { calculateTrustScore } from './src/lib/trustScore';
+import { calculateProfileCompletion, calculateTrustScore } from './src/lib/trustScore';
 import { isVincentAdminUser } from './src/lib/adminAuth';
 import { SEO_ROUTES, SeoRouteConfig, findSeoRouteByPathOrHash, getFaqsForRoute, buildFaqPageSchema, getRouteEditorialData, KENYAN_VIBE_CIRCLES } from './src/lib/seoRoutes';
 import { useOnlineStatus } from './hooks/usePWAInstall';
@@ -12,9 +29,12 @@ import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { useToast } from './components/ui/ToastProvider';
 import { SafeAvatar } from './components/ui/SafeAvatar';
 import type { LegalTab } from './components/LegalSupportModal';
-import { Heart, MessageCircle, User as UserIcon, Flame, MapPin, Mic, Loader2, Video, Phone, Shield, CheckCircle2, ShieldCheck, Sparkles, Globe, Check, WifiOff, Share2, Bell, Users, Gauge, Zap, Lock, Settings, LifeBuoy } from 'lucide-react';
+import type { AuthModalMode } from './components/AuthModal';
+import { Heart, MessageCircle, User as UserIcon, Flame, MapPin, Mic, Loader2, Video, Phone, Shield, CheckCircle2, ShieldCheck, Sparkles, Globe, Check, WifiOff, Share2, Bell, Users, Gauge, Zap, Lock, Settings, LifeBuoy, LayoutDashboard, LogIn, Ban, Bot } from 'lucide-react';
 
 // Code-split heavy interactive modules for fast mobile FCP & 90+ Lighthouse Performance
+const Dashboard = lazy(() => import('./components/Dashboard').then(m => ({ default: m.Dashboard })));
+const AuthModal = lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
 const ProfileSetup = lazy(() => import('./components/ProfileSetup').then(m => ({ default: m.ProfileSetup })));
 const Discovery = lazy(() => import('./components/Discovery').then(m => ({ default: m.Discovery })));
 const ChatList = lazy(() => import('./components/ChatInterface').then(m => ({ default: m.ChatList })));
@@ -33,11 +53,14 @@ const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m =
 const SettingsModal = lazy(() => import('./components/SettingsModal').then(m => ({ default: m.SettingsModal })));
 const LegalSupportModal = lazy(() => import('./components/LegalSupportModal').then(m => ({ default: m.LegalSupportModal })));
 const ReportBlockModal = lazy(() => import('./components/ReportBlockModal').then(m => ({ default: m.ReportBlockModal })));
+const PendoAiAssistant = lazy(() => import('./components/PendoAiAssistant').then(m => ({ default: m.PendoAiAssistant })));
 import type { User } from 'firebase/auth';
 import { getOrCreateGuestUser, AppAuthUser } from './services/guestSession';
 import { loadFirebase, hasSyncFirebaseHint, hasIndexedDbFirebaseSession } from './services/firebaseLoader';
 import { safeStorage } from './services/storage';
 import { googleAuthLogger } from './services/googleAuthLogger';
+
+const loadDataService = () => import('./services/pendoDataService');
 
 // --- UTILS ---
 // Haversine formula to calculate distance in km
@@ -1161,9 +1184,12 @@ const App: React.FC = () => {
 
   const [isOffline, setIsOffline] = useState(false);
   const [isAuntieShoshOpen, setIsAuntieShoshOpen] = useState(false);
+  const [isPendoAiOpen, setIsPendoAiOpen] = useState(false);
+  const weightsSaveTimerRef = useRef<number | null>(null);
 
   const isNetworkOnline = useOnlineStatus();
   const activeUserId = authUser?.uid || userProfile.uid || 'guest_user';
+  const isRealFirestoreUser = Boolean(authUser && !authUser.isAnonymous && !isOffline);
   const {
     notifications,
     unreadCount,
@@ -1173,7 +1199,7 @@ const App: React.FC = () => {
     requestPushPermission,
     triggerNotification,
     markAsRead,
-  } = useRealtimeNotifications(activeUserId, view !== AppView.LANDING);
+  } = useRealtimeNotifications(activeUserId, view !== AppView.LANDING, isRealFirestoreUser);
 
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [discoveryVibeOverride, setDiscoveryVibeOverride] = useState<string | null>(null);
@@ -1204,6 +1230,25 @@ const App: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [legalModalState, setLegalModalState] = useState<{ open: boolean; tab: LegalTab }>({ open: false, tab: 'PRIVACY' });
   const [reportTarget, setReportTarget] = useState<{ id: string; name: string } | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('SIGN_IN');
+  const [resetOobCode, setResetOobCode] = useState('');
+
+  // Stage 2 Real Firestore Discovery, Matching, Circles, Chat & Ledger States
+  const [likedIds, setLikedIds] = useState<string[]>([]);
+  const [mutualMatches, setMutualMatches] = useState<MatchRecord[]>([]);
+  const [discoveryCursor, setDiscoveryCursor] = useState<any | null>(null);
+  const [hasMoreProfiles, setHasMoreProfiles] = useState(false);
+  const [isLoadingProfiles, setIsLoadingProfiles] = useState(false);
+  const [circles, setCircles] = useState<CircleCommunity[]>([]);
+  const [joinedCircleIds, setJoinedCircleIds] = useState<string[]>([]);
+  const [boostHistory, setBoostHistory] = useState<BoostTransaction[]>([]);
+  const [zawadiHistory, setZawadiHistory] = useState<ZawadiTransaction[]>([]);
+  const [activeRoomMessages, setActiveRoomMessages] = useState<ChatMessage[] | null>(null);
+  const [oldestMessageDoc, setOldestMessageDoc] = useState<any | null>(null);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [activeSessionMembers, setActiveSessionMembers] = useState<CircleMembership[]>([]);
 
   const applySeoRouteMetadata = (route: SeoRouteConfig | null, fallbackCity?: string) => {
     const title = route
@@ -1278,6 +1323,14 @@ const App: React.FC = () => {
     const syncLocation = () => {
       const pathname = (window.location.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
       const hash = (window.location.hash || '').toLowerCase();
+      const params = new URLSearchParams(window.location.search || '');
+      const urlMode = params.get('mode');
+      const oobCode = params.get('oobCode');
+      if (urlMode === 'resetPassword' && oobCode) {
+        setResetOobCode(oobCode);
+        setAuthModalMode('RESET_CONFIRM');
+        setAuthModalOpen(true);
+      }
 
       if (pathname === '/admin') {
         const robotsMeta = document.querySelector('meta[name="robots"]');
@@ -1333,6 +1386,16 @@ const App: React.FC = () => {
       robotsMeta.setAttribute('content', 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
     }
   }, [view]);
+
+  // Protected route gate: prevent unauthenticated access to internal app routes
+  useEffect(() => {
+    if (isAuthLoading) return;
+    if (!authUser && view !== AppView.LANDING && view !== AppView.ADMIN) {
+      setView(AppView.LANDING);
+      setAuthModalMode('SIGN_IN');
+      setAuthModalOpen(true);
+    }
+  }, [isAuthLoading, authUser, view]);
 
   const handleReferralReward = async (_type: 'BOOST' | 'TRUST') => {
     const newExpiresAt = Date.now() + 24 * 60 * 60 * 1000;
@@ -1420,7 +1483,7 @@ const App: React.FC = () => {
                 const loadedProfile = profileDoc.data() as UserProfile;
                 const computedTrust = calculateTrustScore(loadedProfile).total;
                 setUserProfile({ ...loadedProfile, trustScore: loadedProfile.trustScore || computedTrust });
-                setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DISCOVERY);
+                setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DASHBOARD);
               } else {
                 setUserProfile(prev => ({ ...prev, uid: user.uid, name: user.displayName || prev.name, photoUrl: user.photoURL || prev.photoUrl }));
                 setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.PROFILE_SETUP);
@@ -1444,7 +1507,7 @@ const App: React.FC = () => {
                   name: user.displayName || prev.name || 'Pendo User',
                   photoUrl: user.photoURL || prev.photoUrl,
                 }));
-                setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DISCOVERY);
+                setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DASHBOARD);
               } else {
                 firebase.handleFirestoreError(e, firebase.OperationType.GET, 'users');
               }
@@ -1468,77 +1531,119 @@ const App: React.FC = () => {
     };
   }, []);
 
-  // Live Firestore Users Directory Sync (deferred until signed into an active non-guest session)
+  // Load paginated Firestore Discovery, Swipes, Matches, Circles, and Ledgers for real authenticated users
+  const loadDiscoverableProfiles = async (reset = true) => {
+    if (!authUser || authUser.isAnonymous || isOffline) return;
+    setIsLoadingProfiles(true);
+    try {
+      const dataSvc = await loadDataService();
+      const page = await dataSvc.fetchDiscoverableProfilesPage({
+        currentUid: authUser.uid,
+        currentCoordinates: userProfile.coordinates,
+        blockedUserIds: userProfile.blockedUserIds,
+        cursor: reset ? null : discoveryCursor,
+        pageSize: 12,
+      });
+      setDiscoveryCursor(page.lastDoc);
+      setHasMoreProfiles(page.hasMore);
+      if (reset) {
+        setMatches(page.profiles);
+      } else {
+        setMatches((prev) => {
+          const existing = new Set(prev.map((m) => m.id));
+          return [...prev, ...page.profiles.filter((p) => !existing.has(p.id))];
+        });
+      }
+    } catch (e) {
+      console.warn('Discovery load error:', e);
+    } finally {
+      setIsLoadingProfiles(false);
+    }
+  };
+
   useEffect(() => {
     if (!authUser || authUser.isAnonymous || isOffline) return;
     let mounted = true;
-    let unsubscribeSnapshot: (() => void) | null = null;
+    let unsubChats: (() => void) | null = null;
 
-    loadFirebase()
-      .then(({ firebase, firestoreMod }) => {
-        if (!mounted || !firebase.auth.currentUser) return;
-        const usersQuery = firestoreMod.query(
-          firestoreMod.collection(firebase.db, 'users'),
-          firestoreMod.limit(50)
-        );
-        unsubscribeSnapshot = firestoreMod.onSnapshot(
-          usersQuery,
-          (snapshot) => {
-            const blockedSet = new Set(userProfile.blockedUserIds || []);
-            const remoteProfiles: MatchProfile[] = [];
-            snapshot.forEach((docSnap) => {
-              const data = docSnap.data() as UserProfile;
-              if (
-                docSnap.id !== authUser.uid &&
-                data.name &&
-                data.isDiscoverable !== false &&
-                data.accountStatus !== 'DEACTIVATED' &&
-                data.suspended !== true &&
-                !blockedSet.has(docSnap.id)
-              ) {
-                remoteProfiles.push({
-                  id: docSnap.id,
-                  name: data.name,
-                  age: data.age || 24,
-                  location: data.location || 'Nairobi',
-                  neighborhood: data.neighborhood,
-                  vibeCircle: data.vibeCircle,
-                  bio: data.bio || 'Looking for meaningful connections in Kenya.',
-                  interests: data.interests || ['Music', 'Travel'],
-                  languages: data.languages || ['English', 'Swahili'],
-                  gender: data.gender || 'Other',
-                  lookingFor: data.lookingFor || 'Everyone',
-                  photoUrl: data.photoUrl || 'https://picsum.photos/seed/pendo/400/500',
-                  voiceUrl: data.voiceUrl,
-                  isVerified: data.isVerified || false,
-                  trustScore: data.trustScore || calculateTrustScore(data).total,
-                  subscriptionTier: data.subscriptionTier || 'FREE',
-                  distance: 5,
-                  coordinates: data.coordinates
-                });
-              }
-            });
+    loadDataService()
+      .then(async (dataSvc) => {
+        if (!mounted) return;
+        loadDiscoverableProfiles(true);
 
-            if (remoteProfiles.length > 0 && mounted) {
-              setMatches(() => {
-                const existingIds = new Set(remoteProfiles.map(p => p.id));
-                const filteredMocks = MOCK_MATCHES.filter(m => !existingIds.has(m.id) && !blockedSet.has(m.id));
-                return [...remoteProfiles, ...filteredMocks];
-              });
-            }
-          },
-          (err) => {
-            console.warn('Users directory snapshot fallback:', err.message);
-          }
-        );
+        const [swipesData, txHistory, circlesData] = await Promise.all([
+          dataSvc.fetchUserSwipesAndMatches(authUser.uid),
+          dataSvc.fetchUserTransactionHistory(authUser.uid),
+          dataSvc.ensureOfficialCirclesLoaded(authUser.uid),
+        ]);
+        if (!mounted) return;
+        setLikedIds(swipesData.likedIds);
+        setMutualMatches(swipesData.matches);
+        setZawadiHistory(txHistory.zawadiSent);
+        setBoostHistory(txHistory.boosts);
+        setCircles(circlesData.circles);
+        setJoinedCircleIds(circlesData.joinedCircleIds);
+
+        unsubChats = dataSvc.subscribeToUserChatSessions(authUser.uid, (sessions) => {
+          if (!mounted) return;
+          setChats(sessions);
+        });
       })
       .catch(() => {});
 
     return () => {
       mounted = false;
-      if (unsubscribeSnapshot) unsubscribeSnapshot();
+      if (unsubChats) unsubChats();
     };
-  }, [authUser, isOffline]);
+  }, [authUser?.uid, authUser?.isAnonymous, isOffline]);
+
+  // Real-time Firestore messages & group members listener for active ChatRoom
+  useEffect(() => {
+    if (view !== AppView.CHAT_ROOM || !activeChatId) {
+      setActiveRoomMessages(null);
+      setOldestMessageDoc(null);
+      setHasMoreMessages(false);
+      setActiveSessionMembers([]);
+      return;
+    }
+
+    if (!authUser || authUser.isAnonymous || isOffline) {
+      setActiveRoomMessages(null);
+      setActiveSessionMembers([]);
+      return;
+    }
+
+    const activeChat = chats.find((c) => c.matchId === activeChatId);
+    if (activeChat?.isSampleChat) {
+      setActiveRoomMessages(null);
+      return;
+    }
+
+    let mounted = true;
+    let unsubMsgs: (() => void) | null = null;
+
+    loadDataService()
+      .then(async (dataSvc) => {
+        if (!mounted) return;
+        dataSvc.markChatSessionReadInFirestore(activeChatId, authUser.uid).catch(() => {});
+        if (activeChat?.isGroup) {
+          const members = await dataSvc.listCircleMembersFromFirestore(activeChatId).catch(() => []);
+          if (mounted) setActiveSessionMembers(members);
+        }
+        unsubMsgs = dataSvc.subscribeToChatMessages(activeChatId, 25, (msgs, oldest, hasMore) => {
+          if (!mounted) return;
+          setActiveRoomMessages(msgs);
+          setOldestMessageDoc(oldest);
+          setHasMoreMessages(hasMore);
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+      if (unsubMsgs) unsubMsgs();
+    };
+  }, [view, activeChatId, authUser?.uid, authUser?.isAnonymous, isOffline]);
 
   // Ref to prevent double fetching
   const hasFetchedEvents = useRef(false);
@@ -1631,13 +1736,30 @@ const App: React.FC = () => {
     const resolvedVibe = preferredVibe && preferredVibe !== 'All Vibes' ? preferredVibe : undefined;
     try {
       if (mode === 'google') {
-        const { firebase } = await loadFirebase();
+        const { firebase, firestoreMod } = await loadFirebase();
         const user = await firebase.signInWithGoogle();
         if (user) {
           if (!user.isAnonymous) {
             safeStorage.setItem('pendo_has_firebase_session', '1');
+            setAuthUser(user);
+            try {
+              const profileDoc = await firestoreMod.getDoc(firestoreMod.doc(firebase.db, 'users', user.uid));
+              if (profileDoc.exists()) {
+                const loaded = profileDoc.data() as UserProfile;
+                setUserProfile({
+                  ...loaded,
+                  uid: user.uid,
+                  emailVerified: Boolean((user as any).emailVerified),
+                  authProvider: 'google',
+                  trustScore: loaded.trustScore || calculateTrustScore(loaded).total,
+                });
+                setView(AppView.DASHBOARD);
+                return;
+              }
+            } catch {}
+          } else {
+            setAuthUser(user);
           }
-          setAuthUser(user);
           setUserProfile(prev => ({
             ...prev,
             uid: user.uid,
@@ -1645,6 +1767,8 @@ const App: React.FC = () => {
             vibeCircle: resolvedVibe || prev.vibeCircle,
             name: user.displayName || prev.name,
             photoUrl: user.photoURL || prev.photoUrl,
+            authProvider: user.isAnonymous ? 'guest' : 'google',
+            emailVerified: Boolean((user as any).emailVerified),
           }));
         }
         setView(AppView.PROFILE_SETUP);
@@ -1652,6 +1776,8 @@ const App: React.FC = () => {
         googleAuthLogger.info('GOOGLE_AUTH', 'Starting with direct Guest Mode');
         const guestUser = getOrCreateGuestUser();
         setAuthUser(guestUser);
+        setMatches(MOCK_MATCHES);
+        setChats(MOCK_GROUPS);
         setUserProfile(prev => ({
           ...prev,
           uid: guestUser.uid,
@@ -1659,6 +1785,7 @@ const App: React.FC = () => {
           vibeCircle: resolvedVibe || prev.vibeCircle,
           name: guestUser.displayName || 'Kenyan Guest',
           photoUrl: guestUser.photoURL || prev.photoUrl,
+          authProvider: 'guest',
         }));
         setView(activeSeoRoute?.openView === 'VIBES' ? AppView.VIBES : AppView.PROFILE_SETUP);
       }
@@ -1666,6 +1793,8 @@ const App: React.FC = () => {
       googleAuthLogger.warn('GOOGLE_AUTH', "Sign in handled with guest state fallback:", { error: e?.message || e });
       const guestUser = getOrCreateGuestUser();
       setAuthUser(guestUser);
+      setMatches(MOCK_MATCHES);
+      setChats(MOCK_GROUPS);
       setUserProfile(prev => ({
         ...prev,
         uid: guestUser.uid,
@@ -1673,11 +1802,133 @@ const App: React.FC = () => {
         vibeCircle: resolvedVibe || prev.vibeCircle,
         name: guestUser.displayName || 'Kenyan Guest',
         photoUrl: guestUser.photoURL || prev.photoUrl,
+        authProvider: 'guest',
       }));
       setView(activeSeoRoute?.openView === 'VIBES' ? AppView.VIBES : AppView.PROFILE_SETUP);
     } finally {
       setIsSigningInGoogle(false);
     }
+  };
+
+  const handleAuthModalSuccess = async (params: {
+    mode: 'SIGN_IN' | 'REGISTER';
+    displayName?: string;
+    age?: number;
+    birthYear?: number;
+    birthDate?: string;
+    email?: string;
+  }) => {
+    const { firebase, firestoreMod } = await loadFirebase();
+    const currentUser = firebase.auth.currentUser;
+    if (!currentUser) return;
+    safeStorage.setItem('pendo_has_firebase_session', '1');
+    setAuthUser(currentUser);
+    setAuthModalOpen(false);
+
+    if (params.mode === 'REGISTER') {
+      const starter: UserProfile = {
+        ...INITIAL_PROFILE,
+        uid: currentUser.uid,
+        name: params.displayName || currentUser.displayName || 'Pendo Member',
+        age: params.age || 18,
+        birthYear: params.birthYear,
+        ageAttested18Plus: true,
+        ageVerified: true,
+        emailVerified: currentUser.emailVerified,
+        authProvider: 'password',
+        location: selectedLandingCity || 'Nairobi',
+        photoUrl: currentUser.photoURL || INITIAL_PROFILE.photoUrl,
+        isDiscoverable: true,
+        locationPrivacyMode: 'CITY_ONLY',
+        notificationsEnabled: true,
+        accountStatus: 'ACTIVE',
+        isVerified: false,
+        verificationStatus: 'UNVERIFIED',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      starter.trustScore = calculateTrustScore(starter).total;
+      starter.profileCompletionPercent = calculateProfileCompletion(starter).percent;
+      await firestoreMod.setDoc(
+        firestoreMod.doc(firebase.db, 'users', currentUser.uid),
+        {
+          uid: starter.uid,
+          name: starter.name,
+          age: starter.age,
+          location: starter.location,
+          bio: starter.bio,
+          ageVerified: true,
+          ageAttested18Plus: true,
+          emailVerified: starter.emailVerified,
+          authProvider: 'password',
+          isDiscoverable: true,
+          locationPrivacyMode: 'CITY_ONLY',
+          notificationsEnabled: true,
+          accountStatus: 'ACTIVE',
+          isVerified: false,
+          verificationStatus: 'UNVERIFIED',
+          trustScore: starter.trustScore,
+          profileCompletionPercent: starter.profileCompletionPercent,
+          subscriptionTier: 'FREE',
+          createdAt: starter.createdAt,
+          updatedAt: starter.updatedAt,
+        },
+        { merge: true }
+      ).catch(() => {});
+      setUserProfile(starter);
+      toast.success('Account created! Verify your email and finish your profile.');
+      setView(AppView.PROFILE_SETUP);
+      return;
+    }
+
+    try {
+      const profileDoc = await firestoreMod.getDoc(firestoreMod.doc(firebase.db, 'users', currentUser.uid));
+      if (profileDoc.exists()) {
+        const loaded = profileDoc.data() as UserProfile;
+        setUserProfile({
+          ...loaded,
+          uid: currentUser.uid,
+          emailVerified: currentUser.emailVerified,
+          trustScore: loaded.trustScore || calculateTrustScore(loaded).total,
+        });
+        toast.success(`Welcome back, ${loaded.name || currentUser.displayName || 'Friend'}!`);
+        setView(isVincentAdminUser(currentUser) && window.location.pathname === '/admin' ? AppView.ADMIN : AppView.DASHBOARD);
+        return;
+      }
+    } catch {}
+
+    setUserProfile((prev) => ({
+      ...prev,
+      uid: currentUser.uid,
+      name: currentUser.displayName || prev.name,
+      emailVerified: currentUser.emailVerified,
+      authProvider: 'password',
+    }));
+    setView(AppView.PROFILE_SETUP);
+  };
+
+  const handleSignOut = async () => {
+    try {
+      const { firebase } = await loadFirebase();
+      await firebase.signOut();
+    } catch {}
+    safeStorage.removeItem('pendo_has_firebase_session');
+    safeStorage.removeItem('pendo_user_profile');
+    safeStorage.removeItem('pendo_guest_user');
+    setAuthUser(null);
+    setUserProfile(INITIAL_PROFILE);
+    setMatches(MOCK_MATCHES);
+    setChats(MOCK_GROUPS);
+    setLikedIds([]);
+    setMutualMatches([]);
+    setCircles([]);
+    setJoinedCircleIds([]);
+    setBoostHistory([]);
+    setZawadiHistory([]);
+    setActiveChatId(null);
+    setIsSettingsOpen(false);
+    setView(AppView.LANDING);
+    toast.info('Signed out of Pendo.');
   };
 
   const handleToggleDataSaver = async () => {
@@ -1741,6 +1992,7 @@ const App: React.FC = () => {
 
     const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
     const computedScore = calculateTrustScore(profile).total;
+    const completionPercent = calculateProfileCompletion(profile).percent;
     const isAdult = profile.age >= 18;
     const profileToSave = {
         uid: activeUid,
@@ -1749,6 +2001,7 @@ const App: React.FC = () => {
         location: (profile.location || 'Nairobi').slice(0, 60),
         bio: (profile.bio || 'New member').slice(0, 600),
         trustScore: computedScore,
+        profileCompletionPercent: completionPercent,
         subscriptionTier: 'FREE',
         ageVerified: isAdult,
         ageAttested18Plus: Boolean(profile.ageAttested18Plus ?? true),
@@ -1758,6 +2011,7 @@ const App: React.FC = () => {
         accountStatus: profile.accountStatus || 'ACTIVE',
         blockedUserIds: Array.isArray(profile.blockedUserIds) ? profile.blockedUserIds.slice(0, 100) : [],
         dataSaverEnabled: Boolean(profile.dataSaverEnabled),
+        updatedAt: Date.now(),
         ...(profile.vibeQuizCompleted ? { vibeQuizCompleted: true } : {}),
         ...((profile.recommendedVibeCircle && profile.recommendedVibeCircle.length > 0) && { recommendedVibeCircle: profile.recommendedVibeCircle }),
         ...((profile.neighborhood && profile.neighborhood.length > 0) && { neighborhood: profile.neighborhood }),
@@ -1767,6 +2021,7 @@ const App: React.FC = () => {
         ...((profile.gender && profile.gender.length > 0) && { gender: profile.gender }),
         ...((profile.lookingFor && profile.lookingFor.length > 0) && { lookingFor: profile.lookingFor }),
         ...((profile.photoUrl && profile.photoUrl.length > 0) && { photoUrl: profile.photoUrl }),
+        ...(Array.isArray(profile.photoUrls) && profile.photoUrls.length > 0 ? { photoUrls: profile.photoUrls.slice(0, 6) } : {}),
         ...((profile.voiceUrl && profile.voiceUrl.length > 0) && { voiceUrl: profile.voiceUrl }),
         ...((profile.coordinates) && { coordinates: profile.coordinates })
     };
@@ -1776,13 +2031,13 @@ const App: React.FC = () => {
         const { firebase, firestoreMod } = await loadFirebase();
         if (firebase.auth.currentUser) {
           const docRef = firestoreMod.doc(firebase.db, 'users', activeUid);
-          Object.assign(profileToSave, { isVerified: Boolean(profile.isVerified) });
           await firestoreMod.setDoc(docRef, profileToSave, { merge: true });
           const birthYear = profile.birthYear || new Date().getFullYear() - Math.floor(profile.age);
           await firebase.savePrivateUserInfo(activeUid, {
             email: authUser.email || null,
             birthYear,
           }).catch(() => {});
+          loadDiscoverableProfiles(true).catch(() => {});
         }
       }
     } catch (error) {
@@ -1794,6 +2049,7 @@ const App: React.FC = () => {
       ...profile,
       uid: activeUid,
       trustScore: computedScore,
+      profileCompletionPercent: completionPercent,
       subscriptionTier: 'FREE',
       ageVerified: isAdult,
       ageAttested18Plus: Boolean(profile.ageAttested18Plus ?? true),
@@ -1811,33 +2067,45 @@ const App: React.FC = () => {
 
   const handleLike = async (match: MatchProfile) => {
     const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
-    const swipeId = `${activeUid}_${match.id}`;
+    setLikedIds((prev) => (prev.includes(match.id) ? prev : [...prev, match.id]));
 
-    // Persist directional swipe to Firestore
     if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
-        const { firebase, firestoreMod } = await loadFirebase();
-        if (firebase.auth.currentUser) {
-          await firestoreMod.setDoc(firestoreMod.doc(firebase.db, 'swipes', swipeId), {
-            userId: firebase.auth.currentUser.uid,
-            targetId: match.id,
-            targetName: match.name,
-            action: 'LIKE',
-            createdAt: Date.now()
+        const dataSvc = await loadDataService();
+        const result = await dataSvc.expressInterestTransactional({
+          currentUser: userProfile,
+          currentUid: authUser.uid,
+          targetProfile: match,
+        });
+        if (result.matched && result.match) {
+          setMutualMatches((prev) =>
+            prev.some((m) => m.id === result.match!.id) ? prev : [result.match!, ...prev]
+          );
+          toast.success(`It's a mutual match with ${match.name}!`);
+          triggerNotification({
+            type: 'MATCH',
+            title: `New Match · ${match.name}`,
+            body: `You and ${match.name} liked each other! Say Jambo in Messages.`,
+            targetView: AppView.CHAT_LIST,
+            targetId: result.sessionId || match.id,
           });
+        } else {
+          toast.success(`Interest sent to ${match.name}.`);
         }
-      } catch (e) {
-        console.warn('Swipe persist local fallback:', e);
+      } catch (e: any) {
+        toast.error(e?.message || 'Could not record your interest right now.');
       }
+      return;
     }
 
-    // Create chat session if not exists
+    // Guest preview / offline demo mode
     if (!chats.find(c => c.matchId === match.id)) {
       const newChat: ChatSession = {
         matchId: match.id,
         matchName: match.name,
         matchPhoto: match.photoUrl,
         isSampleChat: Boolean(match.isSampleProfile),
+        isMatched: true,
         lastMessage: `You matched with ${match.name}! Sema Vipi 👋`,
         unreadCount: 1,
         messages: [
@@ -1861,31 +2129,68 @@ const App: React.FC = () => {
     }
   };
 
-  const handlePass = async (matchId: string) => {
-    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
-    const swipeId = `${activeUid}_${matchId}`;
+  const handleUnlike = async (matchId: string) => {
+    setLikedIds((prev) => prev.filter((id) => id !== matchId));
     if (authUser && !authUser.isAnonymous && !isOffline) {
       try {
-        const { firebase, firestoreMod } = await loadFirebase();
-        if (firebase.auth.currentUser) {
-          await firestoreMod.setDoc(firestoreMod.doc(firebase.db, 'swipes', swipeId), {
-            userId: firebase.auth.currentUser.uid,
-            targetId: matchId,
-            action: 'PASS',
-            createdAt: Date.now()
-          });
-        }
+        const dataSvc = await loadDataService();
+        await dataSvc.removeInterestInFirestore(authUser.uid, matchId);
       } catch {}
+    }
+    toast.info('Interest removed.');
+  };
+
+  const handlePass = async (matchId: string) => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      const target = matches.find((m) => m.id === matchId);
+      if (target) {
+        loadDataService()
+          .then((dataSvc) => dataSvc.recordPassSwipeInFirestore(activeUid, target))
+          .catch(() => {});
+      }
     }
   };
 
-  const handleBoost = (durationMs: number = 30 * 60 * 1000) => {
+  const handleUnmatchUser = async (targetId: string) => {
+    const activeChat = chats.find((c) => c.matchId === targetId);
+    const partnerUid =
+      activeChat?.participants?.find((p) => p !== (authUser?.uid || userProfile.uid)) || targetId;
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const dataSvc = await loadDataService();
+        await dataSvc.unmatchUserInFirestore(authUser.uid, partnerUid);
+      } catch {}
+    }
+    setMutualMatches((prev) => prev.filter((m) => !m.participants.includes(partnerUid)));
+    setChats((prev) =>
+      prev.map((c) => (c.matchId === targetId ? { ...c, isMatched: false, lastMessage: 'Unmatched' } : c))
+    );
+    toast.info('Connection unmatched.');
+    setView(AppView.CHAT_LIST);
+  };
+
+  const handleBoost = async (durationMs: number = 30 * 60 * 1000) => {
     const expiresAt = Date.now() + durationMs;
     setUserProfile(prev => {
       const updated = { ...prev, boostExpiresAt: expiresAt };
       safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
       return updated;
     });
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const dataSvc = await loadDataService();
+        const tx = await dataSvc.recordFreeBoostTransaction({
+          uid: authUser.uid,
+          planId: 'free_30m',
+          planName: '30-Minute Community Boost',
+          durationMs,
+        });
+        setBoostHistory((prev) => (prev.some((b) => b.id === tx.id) ? prev : [tx, ...prev]));
+      } catch {}
+    }
   };
 
   const handleProfileVerified = (updatedFields: Partial<UserProfile>) => {
@@ -1904,9 +2209,45 @@ const App: React.FC = () => {
     setView(AppView.CHAT_ROOM);
   };
 
-  const handleGroupCreate = (group: GroupProfile) => {
+  const handleGroupCreate = async (group: GroupProfile) => {
+    let targetGroupId = group.id;
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      try {
+        const dataSvc = await loadDataService();
+        const createdCircle = await dataSvc.createCircleCommunityInFirestore({
+          ownerUid: authUser.uid,
+          ownerName: userProfile.name || 'Pendo Member',
+          ownerPhoto: userProfile.photoUrl || '',
+          name: group.name,
+          tagline: group.category || 'Kenyan Circle',
+          description: group.description,
+          category: group.category || 'Interest Circle',
+        });
+        targetGroupId = createdCircle.id;
+        setCircles((prev) => [createdCircle, ...prev]);
+        setJoinedCircleIds((prev) => (prev.includes(createdCircle.id) ? prev : [createdCircle.id, ...prev]));
+
+        const { firebase, firestoreMod } = await loadFirebase();
+        await firestoreMod.setDoc(
+          firestoreMod.doc(firebase.db, 'chatSessions', createdCircle.id),
+          {
+            participants: [authUser.uid],
+            matchName: createdCircle.name.slice(0, 100),
+            isGroup: true,
+            isMatched: true,
+            matchPhoto: (group.photoUrl || '').slice(0, 2048),
+            lastMessage: createdCircle.description.slice(0, 200),
+            unreadCounts: { [authUser.uid]: 0 },
+            updaterId: authUser.uid,
+            updatedAt: Date.now(),
+          },
+          { merge: true }
+        );
+      } catch {}
+    }
+
     const newChatSession: ChatSession = {
-      matchId: group.id,
+      matchId: targetGroupId,
       isGroup: true,
       matchName: group.name,
       matchPhoto: group.photoUrl,
@@ -1920,8 +2261,8 @@ const App: React.FC = () => {
       }]
     };
     
-    setChats(prev => [newChatSession, ...prev]);
-    setActiveChatId(group.id);
+    setChats(prev => [newChatSession, ...prev.filter((c) => c.matchId !== targetGroupId)]);
+    setActiveChatId(targetGroupId);
     setView(AppView.CHAT_ROOM);
   };
 
@@ -2044,6 +2385,31 @@ const App: React.FC = () => {
     toast.success('Profile unblocked.');
   };
 
+  const handleSaveRecommendationWeights = (weights: RecommendationWeights) => {
+    const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
+    const updated = { ...userProfile, recommendationWeights: weights };
+    setUserProfile(updated);
+    safeStorage.setItem('pendo_user_profile', JSON.stringify(updated));
+
+    if (weightsSaveTimerRef.current) {
+      window.clearTimeout(weightsSaveTimerRef.current);
+    }
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      weightsSaveTimerRef.current = window.setTimeout(async () => {
+        try {
+          const { firebase, firestoreMod } = await loadFirebase();
+          if (firebase.auth.currentUser) {
+            await firestoreMod.setDoc(
+              firestoreMod.doc(firebase.db, 'users', activeUid),
+              { recommendationWeights: weights },
+              { merge: true }
+            );
+          }
+        } catch {}
+      }, 600);
+    }
+  };
+
   const handleUpdateSettings = async (patch: Partial<UserProfile>) => {
     const activeUid = authUser?.uid || userProfile.uid || 'guest_user';
     const updated = { ...userProfile, ...patch };
@@ -2147,6 +2513,23 @@ const App: React.FC = () => {
     if (imageUrl) newMessage.imageUrl = imageUrl;
     if (audioUrl) newMessage.audioUrl = audioUrl;
 
+    if (authUser && !authUser.isAnonymous && !isOffline && !currentChat?.isSampleChat) {
+      loadDataService()
+        .then((dataSvc) =>
+          dataSvc.sendFirestoreChatMessage({
+            sessionId: chatId,
+            senderUid: authUser.uid,
+            senderName: userProfile.name || authUser.displayName || 'Pendo Member',
+            participants: currentChat?.participants || [authUser.uid, chatId],
+            text,
+            imageUrl,
+            audioUrl,
+          })
+        )
+        .catch((e) => console.warn('Firestore message sync error:', e));
+      return;
+    }
+
     setChats(prev => prev.map(chat => {
       if (chat.matchId === chatId) {
         return {
@@ -2157,37 +2540,6 @@ const App: React.FC = () => {
       }
       return chat;
     }));
-
-    // Resilient background Firestore sync when authenticated & online
-    if (authUser && !authUser.isAnonymous && !isOffline) {
-      (async () => {
-        try {
-          const { firebase, firestoreMod } = await loadFirebase();
-          if (!firebase.auth.currentUser) return;
-          const sessionDocRef = firestoreMod.doc(firebase.db, 'chatSessions', chatId);
-          await firestoreMod.setDoc(sessionDocRef, {
-            participants: [firebase.auth.currentUser.uid, chatId],
-            matchName: currentChat?.matchName || 'Chat',
-            isGroup: Boolean(currentChat?.isGroup),
-            lastMessage: text ? text.slice(0, 500) : (imageUrl ? 'Sent a photo' : 'Sent a voice note'),
-            updaterId: firebase.auth.currentUser.uid,
-            updatedAt: firestoreMod.serverTimestamp()
-          }, { merge: true });
-
-          const messageDocRef = firestoreMod.doc(firebase.db, 'chatSessions', chatId, 'messages', newMessage.id);
-          await firestoreMod.setDoc(messageDocRef, {
-            senderId: firebase.auth.currentUser.uid,
-            text: text ? text.slice(0, 1000) : '',
-            ...(imageUrl ? { imageUrl } : {}),
-            ...(audioUrl ? { audioUrl } : {}),
-            status: 'sent',
-            timestamp: firestoreMod.serverTimestamp()
-          });
-        } catch (e) {
-          console.warn('Firestore message sync fallback to local state:', e);
-        }
-      })();
-    }
 
     // Demo auto-reply runs ONLY for bundled sample chats or the public events bot channel
     if (currentChat?.isSampleChat || chatId === PUBLIC_EVENTS_GROUP_ID) {
@@ -2298,6 +2650,52 @@ const App: React.FC = () => {
   const handleSendMessage = (text: string, imageUrl?: string, audioUrl?: string) => {
     if (!activeChatId) return;
     handleSendMessageToChat(activeChatId, text, imageUrl, audioUrl);
+  };
+
+  const handleLoadOlderMessages = async () => {
+    if (!activeChatId || !oldestMessageDoc || loadingOlderMessages) return;
+    setLoadingOlderMessages(true);
+    try {
+      const dataSvc = await loadDataService();
+      const older = await dataSvc.loadOlderChatMessages(activeChatId, oldestMessageDoc, 25);
+      setActiveRoomMessages((prev) => {
+        const existingIds = new Set((prev || []).map((m) => m.id));
+        const uniqueOlder = older.messages.filter((m) => !existingIds.has(m.id));
+        return [...uniqueOlder, ...(prev || [])];
+      });
+      setOldestMessageDoc(older.oldestDoc);
+      setHasMoreMessages(older.hasMore);
+    } catch {}
+    finally {
+      setLoadingOlderMessages(false);
+    }
+  };
+
+  const handleSendZawadi = async (giftId: string, giftName: string) => {
+    if (!activeChatId) return;
+    const currentChat = chats.find((c) => c.matchId === activeChatId);
+    const recipientUid =
+      currentChat?.participants?.find((p) => p !== (authUser?.uid || userProfile.uid)) ||
+      activeChatId;
+
+    if (authUser && !authUser.isAnonymous && !isOffline) {
+      const dataSvc = await loadDataService();
+      const tx = await dataSvc.recordFreeZawadiTransaction({
+        senderUid: authUser.uid,
+        senderName: userProfile.name || authUser.displayName || 'Pendo Member',
+        recipientUid,
+        recipientName: currentChat?.matchName || 'Match',
+        giftId,
+        giftName,
+      });
+      setZawadiHistory((prev) => (prev.some((z) => z.id === tx.id) ? prev : [tx, ...prev]));
+    }
+
+    handleSendMessageToChat(
+      activeChatId,
+      `🎁 Sent you a Free Virtual Zawadi: ${giftName} (KES 0 Community Gift)`
+    );
+    toast.success(`Sent ${giftName} free!`);
   };
   
   const handleDeleteMessage = (matchId: string, messageId: string) => {
@@ -2429,7 +2827,18 @@ const App: React.FC = () => {
                   text={activeVibeFilter ? `Join ${activeVibeFilter} with Google` : `Join ${selectedLandingCity} Singles with Google`}
                   className="w-full shadow-xl"
                 />
-                <div className="flex items-center justify-center gap-3 pt-1">
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthModalMode('SIGN_IN');
+                      setAuthModalOpen(true);
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-extrabold transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+                  >
+                    <LogIn size={14} aria-hidden="true" />
+                    <span>Sign In / Email</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleStartApp('guest', selectedLandingCity, activeVibeFilter)}
@@ -2437,10 +2846,10 @@ const App: React.FC = () => {
                   >
                     Preview as Guest
                   </button>
-                  <span className="text-[11px] text-white font-semibold">
-                    Free · Verified singles 18+
-                  </span>
                 </div>
+                <p className="text-[11px] text-white/90 font-semibold pt-0.5">
+                  100% Free · Verified adults 18+
+                </p>
               </div>
 
               {/* Installable PWA Banner */}
@@ -2745,6 +3154,59 @@ const App: React.FC = () => {
           </main>
         );
 
+      case AppView.DASHBOARD:
+        return (
+          <main id="main-content" className="min-h-screen bg-[#FAF8F5]">
+            <Dashboard
+              userProfile={userProfile}
+              isGuestUser={!authUser || Boolean(authUser.isAnonymous)}
+              userEmail={authUser?.email || ''}
+              emailVerified={Boolean((authUser as any)?.emailVerified)}
+              isAdmin={isVincentAdminUser(authUser)}
+              suggestedProfiles={visibleMatches}
+              mutualMatches={mutualMatches}
+              likedIds={likedIds}
+              chats={visibleChats}
+              notifications={notifications}
+              circles={circles}
+              joinedCircleIds={joinedCircleIds}
+              boostHistory={boostHistory}
+              zawadiHistory={zawadiHistory}
+              onNavigate={(nextView) => setView(nextView)}
+              onSelectChat={handleSelectChat}
+              onOpenVerification={() => setSafetyModal({ isOpen: true, tab: 'TRUST' })}
+              onOpenSafetyCheckin={() => setSafetyModal({ isOpen: true, tab: 'CHECKIN' })}
+              onOpenNotifications={() => setIsNotificationModalOpen(true)}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+              onOpenSupport={() => setLegalModalState({ open: true, tab: 'SUPPORT' })}
+              onActivateFreeBoost={() => handleBoost(30 * 60 * 1000)}
+              onReactivateAccount={handleReactivateAccount}
+              onResendVerificationEmail={async () => {
+                const { firebase } = await loadFirebase();
+                await firebase.resendVerificationEmail();
+                toast.success('Verification email sent! Check your inbox.');
+              }}
+              onRefreshVerificationEmail={async () => {
+                const { firebase } = await loadFirebase();
+                const refreshed = await firebase.refreshCurrentAuthUser();
+                if (refreshed?.emailVerified) {
+                  setAuthUser(refreshed);
+                  setUserProfile((p) => ({ ...p, emailVerified: true }));
+                  toast.success('Email verified!');
+                } else {
+                  toast.info('Email not verified yet — please click the link in your inbox.');
+                }
+              }}
+              onOpenAuth={() => {
+                setAuthModalMode('REGISTER');
+                setAuthModalOpen(true);
+              }}
+              onOpenPendoAi={() => setIsPendoAiOpen(true)}
+              wsConnected={wsConnected}
+            />
+          </main>
+        );
+
       case AppView.PROFILE_SETUP:
         return (
           <main id="main-content" className="min-h-screen bg-slate-50 pt-8 pb-10">
@@ -2921,12 +3383,18 @@ const App: React.FC = () => {
               hangoutSpots={MOCK_VENUES}
               initialCity={activeSeoRoute && !activeSeoRoute.defaultVibe ? activeSeoRoute.city : (selectedLandingCity !== 'Nairobi' && !activeVibeFilter ? selectedLandingCity : 'All Kenya')}
               initialVibe={discoveryVibeOverride || activeVibeFilter || 'All Vibes'}
+              likedIds={likedIds}
+              hasMoreProfiles={hasMoreProfiles}
+              isLoadingProfiles={isLoadingProfiles}
+              onLoadMore={() => loadDiscoverableProfiles(false)}
               onLike={handleLike} 
+              onUnlike={handleUnlike}
               onPass={handlePass} 
               onBoost={() => handleBoost(30 * 60 * 1000)}
               onOpenSafetyModal={() => setSafetyModal({ isOpen: true, tab: 'TRUST' })}
               onOpenAlikaModal={() => setIsAlikaModalOpen(true)}
               onReportBlockUser={(match) => setReportTarget({ id: match.id, name: match.name })}
+              onSaveRecommendationWeights={handleSaveRecommendationWeights}
             />
           </main>
         );
@@ -2936,6 +3404,9 @@ const App: React.FC = () => {
           <main id="main-content" className="min-h-screen bg-[#FAF8F5] pb-20">
             <VibeCirclesHub
               userProfile={userProfile}
+              isGuestUser={!authUser || Boolean(authUser.isAnonymous)}
+              circles={circles}
+              joinedCircleIds={joinedCircleIds}
               lastMeetupUpdate={lastMeetupUpdate}
               onSaveQuizResult={handleSaveQuizResult}
               onEnterCircleChat={(groupChatId) => {
@@ -2950,6 +3421,19 @@ const App: React.FC = () => {
               onOpenSafetyCheckin={(venueName) =>
                 setSafetyModal({ isOpen: true, tab: 'CHECKIN', defaultVenue: venueName })
               }
+              onOpenCreateCircle={() => setView(AppView.GROUP_CREATION)}
+              onCircleMembershipChanged={(circleId, joined) => {
+                setJoinedCircleIds((prev) =>
+                  joined ? (prev.includes(circleId) ? prev : [...prev, circleId]) : prev.filter((id) => id !== circleId)
+                );
+                setCircles((prev) =>
+                  prev.map((c) =>
+                    c.id === circleId
+                      ? { ...c, memberCount: Math.max(0, (c.memberCount || 0) + (joined ? 1 : -1)) }
+                      : c
+                  )
+                );
+              }}
             />
           </main>
         );
@@ -3006,8 +3490,15 @@ const App: React.FC = () => {
         );
 
       case AppView.CHAT_ROOM:
-        const activeSession = visibleChats.find(c => c.matchId === activeChatId);
-        const activeMatch = visibleMatches.find(m => m.id === activeChatId);
+        const baseSession = visibleChats.find(c => c.matchId === activeChatId);
+        const activeSession = baseSession
+          ? {
+              ...baseSession,
+              messages: activeRoomMessages !== null ? activeRoomMessages : baseSession.messages,
+            }
+          : undefined;
+        const partnerUid = baseSession?.participants?.find((p) => p !== (authUser?.uid || userProfile.uid));
+        const activeMatch = visibleMatches.find(m => m.id === (partnerUid || activeChatId));
         
         if (!activeSession) return <main id="main-content">Error loading chat</main>;
         
@@ -3017,11 +3508,18 @@ const App: React.FC = () => {
               session={activeSession}
               userProfile={userProfile}
               matchProfile={activeMatch}
+              groupMembers={activeSessionMembers}
+              zawadiHistory={zawadiHistory}
+              hasMoreMessages={hasMoreMessages}
+              loadingOlderMessages={loadingOlderMessages}
+              onLoadOlderMessages={handleLoadOlderMessages}
               onBack={() => setView(AppView.CHAT_LIST)}
               onSendMessage={handleSendMessage}
+              onSendZawadi={handleSendZawadi}
               onDeleteMessage={handleDeleteMessage}
-              onBlockUser={(id) => handleBlockUser(id, activeSession.matchName)}
-              onOpenReportBlock={(id, name) => setReportTarget({ id, name })}
+              onUnmatchUser={handleUnmatchUser}
+              onBlockUser={(id) => handleBlockUser(partnerUid || id, activeSession.matchName)}
+              onOpenReportBlock={(id, name) => setReportTarget({ id: partnerUid || id, name })}
               typingUsers={typingStatus[activeSession.matchId]}
               onOpenSafetyCheckin={(matchName) =>
                 setSafetyModal({ isOpen: true, tab: 'CHECKIN', matchName })
@@ -3121,10 +3619,11 @@ const App: React.FC = () => {
   };
 
   // --- Bottom Navigation (Conditional) ---
-  const showNav = [AppView.DISCOVERY, AppView.VIBES, AppView.HANGOUTS, AppView.CHAT_LIST, AppView.MEET].includes(view);
+  const isSuspendedScreen = Boolean(userProfile.suspended && view !== AppView.LANDING && view !== AppView.ADMIN);
+  const showNav = !isSuspendedScreen && [AppView.DASHBOARD, AppView.DISCOVERY, AppView.VIBES, AppView.HANGOUTS, AppView.CHAT_LIST, AppView.MEET].includes(view);
 
   return (
-    <div className={`${view === AppView.DISCOVERY || view === AppView.ADMIN ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} mx-auto bg-white min-h-screen shadow-2xl relative overflow-hidden flex flex-col`}>
+    <div className={`${view === AppView.DISCOVERY || view === AppView.DASHBOARD || view === AppView.ADMIN ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} mx-auto bg-white min-h-screen shadow-2xl relative overflow-hidden flex flex-col`}>
       {(!isNetworkOnline || isOffline) && (
         <div className="bg-amber-600 text-white text-[11px] py-1.5 px-4 font-bold text-center z-50 flex items-center justify-center gap-1.5 shrink-0 shadow-sm">
           <span className="w-2 h-2 rounded-full bg-amber-200 animate-pulse shrink-0"></span>
@@ -3138,11 +3637,63 @@ const App: React.FC = () => {
             <p className="text-xs text-slate-400 font-medium">Loading Pendo...</p>
           </div>
         }>
-          {renderContent()}
+          {isSuspendedScreen ? (
+            <main id="main-content" className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+              <div className="max-w-sm w-full bg-slate-900 border border-rose-500/40 rounded-3xl p-6 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
+                  <Ban size={24} aria-hidden="true" />
+                </div>
+                <h1 className="text-xl font-black">Account Suspended</h1>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Your Pendo profile has been suspended by Trust &amp; Safety moderation and is hidden from Discovery and Messaging.
+                </p>
+                <div className="space-y-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSettingsOpen(true)}
+                    className="w-full min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    Submit Suspension Appeal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalState({ open: true, tab: 'SUPPORT' })}
+                    className="w-full min-h-[44px] rounded-xl bg-white text-slate-900 text-xs font-extrabold cursor-pointer"
+                  >
+                    Contact Pendo Support
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            </main>
+          ) : (
+            renderContent()
+          )}
         </Suspense>
       </div>
 
       <Suspense fallback={null}>
+        {authModalOpen && (
+          <AuthModal
+            open={authModalOpen}
+            initialMode={authModalMode}
+            initialResetCode={resetOobCode}
+            onClose={() => setAuthModalOpen(false)}
+            onGoogleSignIn={() => handleStartApp('google', selectedLandingCity, activeVibeFilter)}
+            onAuthSuccess={handleAuthModalSuccess}
+            onOpenLegalTab={(tab) => {
+              setAuthModalOpen(false);
+              setLegalModalState({ open: true, tab });
+            }}
+          />
+        )}
+
         {isAuntieShoshOpen && (
           <AuntieShosh 
             userProfile={userProfile} 
@@ -3155,6 +3706,8 @@ const App: React.FC = () => {
           <NotificationCenterModal
             isOpen={isNotificationModalOpen}
             onClose={() => setIsNotificationModalOpen(false)}
+            userId={activeUserId}
+            isGuestUser={!authUser || Boolean(authUser.isAnonymous)}
             notifications={notifications}
             pushPermission={pushPermission}
             wsConnected={wsConnected}
@@ -3214,10 +3767,13 @@ const App: React.FC = () => {
             open={isSettingsOpen}
             userProfile={userProfile}
             isGuestUser={!authUser || Boolean(authUser.isAnonymous)}
+            userEmail={authUser?.email || ''}
+            emailVerified={Boolean((authUser as any)?.emailVerified)}
             blockedProfiles={blockedProfilesList}
             onClose={() => setIsSettingsOpen(false)}
             onUpdateSettings={handleUpdateSettings}
             onUnblockUser={handleUnblockUser}
+            onSignOut={handleSignOut}
             onDeactivateAccount={handleDeactivateAccount}
             onDeleteAccount={handleDeleteAccount}
             onOpenLegalTab={(tab) => {
@@ -3247,20 +3803,59 @@ const App: React.FC = () => {
             onSubmitReportAndBlock={handleSubmitReportAndBlock}
           />
         )}
+
+        {isPendoAiOpen && (
+          <PendoAiAssistant
+            open={isPendoAiOpen}
+            onClose={() => setIsPendoAiOpen(false)}
+            userProfile={userProfile}
+            isGuestUser={!authUser || Boolean(authUser.isAnonymous)}
+            userId={activeUserId}
+            onNavigateProfile={() => setView(AppView.PROFILE_SETUP)}
+            onNavigateCircles={() => setView(AppView.VIBES)}
+            onOpenVerification={() => setSafetyModal({ isOpen: true, tab: 'TRUST' })}
+            onOpenAuth={() => {
+              setAuthModalMode('SIGN_IN');
+              setAuthModalOpen(true);
+            }}
+          />
+        )}
       </Suspense>
+
+      {showNav && (
+        <button
+          type="button"
+          onClick={() => setIsPendoAiOpen(true)}
+          aria-label="Open Pendo AI Assistant"
+          title="Ask Pendo AI (English · Kiswahili · Sheng)"
+          className="fixed bottom-20 right-4 z-40 min-h-[44px] px-3.5 py-2.5 rounded-full bg-slate-950 hover:bg-rose-600 text-white shadow-xl border border-slate-700 flex items-center gap-2 text-xs font-extrabold transition-colors cursor-pointer"
+        >
+          <Bot size={16} aria-hidden="true" />
+          <span className="hidden sm:inline">Pendo AI</span>
+        </button>
+      )}
 
       {showNav && (
         <nav
           aria-label="Primary App Navigation"
-          className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full ${view === AppView.DISCOVERY ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} bg-white border-t border-slate-100 z-40 pb-3 pt-2 px-1`}
+          className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full ${view === AppView.DISCOVERY || view === AppView.DASHBOARD ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} bg-white border-t border-slate-100 z-40 pb-3 pt-2 px-1`}
         >
           <div className="max-w-md mx-auto flex justify-around items-center">
+            <button 
+              type="button"
+              onClick={() => setView(AppView.DASHBOARD)}
+              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DASHBOARD ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              <LayoutDashboard size={19} aria-hidden="true" />
+              <span className="text-[10px] font-semibold">Home</span>
+            </button>
+
             <button 
               type="button"
               onClick={() => setView(AppView.DISCOVERY)}
               className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DISCOVERY ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <Heart size={20} fill={view === AppView.DISCOVERY ? "currentColor" : "none"} aria-hidden="true" />
+              <Heart size={19} fill={view === AppView.DISCOVERY ? "currentColor" : "none"} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Discover</span>
             </button>
 
@@ -3269,7 +3864,7 @@ const App: React.FC = () => {
               onClick={() => setView(AppView.VIBES)}
               className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.VIBES ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <Users size={20} aria-hidden="true" />
+              <Users size={19} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Vibes</span>
             </button>
 
@@ -3278,7 +3873,7 @@ const App: React.FC = () => {
               onClick={() => setView(AppView.HANGOUTS)}
               className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.HANGOUTS ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <MapPin size={20} fill={view === AppView.HANGOUTS ? "currentColor" : "none"} aria-hidden="true" />
+              <MapPin size={19} fill={view === AppView.HANGOUTS ? "currentColor" : "none"} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Hangouts</span>
             </button>
 
@@ -3288,7 +3883,7 @@ const App: React.FC = () => {
               className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.MEET ? 'text-purple-700' : 'text-slate-600 hover:text-slate-900'}`}
               title="Video Date Hub (Google Meet)"
             >
-              <Video size={20} fill={view === AppView.MEET ? "currentColor" : "none"} aria-hidden="true" className={view === AppView.MEET ? 'text-purple-700' : 'text-purple-600'} />
+              <Video size={19} fill={view === AppView.MEET ? "currentColor" : "none"} aria-hidden="true" className={view === AppView.MEET ? 'text-purple-700' : 'text-purple-600'} />
               <span className={`text-[10px] font-bold ${view === AppView.MEET ? 'text-purple-700' : 'text-slate-600'}`}>VidDate</span>
             </button>
             
@@ -3297,7 +3892,7 @@ const App: React.FC = () => {
               onClick={() => setView(AppView.CHAT_LIST)}
               className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.CHAT_LIST ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <MessageCircle size={20} fill={view === AppView.CHAT_LIST ? "currentColor" : "none"} aria-hidden="true" />
+              <MessageCircle size={19} fill={view === AppView.CHAT_LIST ? "currentColor" : "none"} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Chats</span>
               {chats.some(c => c.unreadCount > 0) && (
                 <span aria-hidden="true" className="absolute top-1.5 right-2.5 w-2 h-2 bg-rose-600 rounded-full"></span>
@@ -3309,7 +3904,7 @@ const App: React.FC = () => {
               onClick={() => setView(AppView.PROFILE_SETUP)}
               className="min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-slate-600 hover:text-slate-900 cursor-pointer"
             >
-              <UserIcon size={20} aria-hidden="true" />
+              <UserIcon size={19} aria-hidden="true" />
               <span className="text-[10px] font-semibold">Profile</span>
             </button>
           </div>

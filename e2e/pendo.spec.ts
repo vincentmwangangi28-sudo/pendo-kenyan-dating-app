@@ -174,4 +174,42 @@ test.describe('Pendo Kenya Dating E2E', () => {
     await page.getByRole('button', { name: 'Save & Start Matching' }).click();
     await expect(page.getByRole('button', { name: 'Save & Start Matching' })).toBeVisible();
   });
+
+  test('Stage 3: Profile AI Studio preview-before-save, Pendo AI EN/SW/Sheng drawer, and smart Vibe Circles filters', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Preview as Guest' }).click();
+    await expect(page.getByText('Pendo AI Profile Studio')).toBeVisible();
+
+    // Test AI Profile Studio mandatory preview before saving
+    await page.getByRole('button', { name: 'Enhance Bio' }).click();
+    await expect(page.getByText(/AI Draft Preview · Confirm Before Applying/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply Draft' })).toBeVisible();
+    await page.getByRole('button', { name: 'Apply Draft' }).click();
+
+    // Proceed to Discovery and open Pendo AI Assistant
+    await page.getByRole('button', { name: 'Save & Start Matching' }).click();
+    const aiBtn = page.getByRole('button', { name: 'Open Pendo AI Assistant' });
+    await expect(aiBtn).toBeVisible();
+    await aiBtn.click();
+
+    await expect(page.getByText(/AI-Generated Response · Advisory Only/i).first()).toBeVisible();
+    await page.getByLabel('Message Pendo AI').fill('Niaje! How does Ngao verification work?');
+    await page.getByRole('button', { name: 'Send message to Pendo AI' }).click();
+    await expect(page.getByText(/Pendo AI never verifies identities itself/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Close Pendo AI' }).click();
+
+    // Navigate to Vibes and verify intelligent community search & filters
+    const nav = page.getByRole('navigation', { name: 'Primary App Navigation' });
+    await nav.getByRole('button', { name: 'Vibes' }).click();
+    await page.getByRole('button', { name: 'Trending', exact: true }).click();
+    await page.getByRole('button', { name: 'Recommended', exact: true }).click();
+    await page.getByLabel('Search Kenyan Vibe Circles').fill('Kilimani');
+    await expect(page.getByText('Kilimani Mums').first()).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
 });
+

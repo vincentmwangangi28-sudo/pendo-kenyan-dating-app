@@ -41,6 +41,7 @@ import {
   VALID_SUPPORT_STATUSES,
 } from "./src/lib/backendSecurity.ts";
 import { AppNotification, AppView, SupportTicket, UserReport } from "./types.ts";
+import { createStage3Router } from "./src/routes/stage3Router.ts";
 
 async function startServer() {
   const app = express();
@@ -692,6 +693,8 @@ async function startServer() {
       res.status(500).json({ error: "Failed to sync user" });
     }
   });
+
+  app.use(createStage3Router());
 
   app.use('/api', (_req, res) => {
     return res.status(404).json({ error: 'API endpoint not found' });

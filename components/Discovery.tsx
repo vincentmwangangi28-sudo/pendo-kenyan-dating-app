@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion } from 'motion/react';
-import { MatchProfile, UserProfile, HangoutSpot } from '../types';
-import { X, Heart, MapPin, Info, Sparkles, Loader2, SlidersHorizontal, Check, Volume2, Zap, ShieldCheck, MessageSquarePlus, Map as MapIcon, Users, Moon, Flame, Share2, RotateCcw } from 'lucide-react';
+import { MatchProfile, RankedMatchProfile, RecommendationWeights, UserProfile, HangoutSpot } from '../types';
+import { X, Heart, MapPin, Info, Sparkles, Loader2, SlidersHorizontal, Check, Volume2, Zap, ShieldCheck, MessageSquarePlus, Map as MapIcon, Users, Moon, Flame, Share2, RotateCcw, Globe, UserCheck, Sliders } from 'lucide-react';
 import { analyzeCompatibility, generateSpeech, generateHoroscope } from '../services/geminiService';
 import { INTERESTS_LIST } from './ProfileSetup';
 import { KENYAN_VIBE_CIRCLES } from '../src/lib/seoRoutes';
@@ -10,6 +10,13 @@ import { VibeHeatmap } from './VibeHeatmap';
 import { SafeAvatar } from './ui/SafeAvatar';
 import { decodeGeminiSpeechToAudioBuffer } from '../services/mediaUtils';
 import { useToast } from './ui/ToastProvider';
+import {
+  DEFAULT_RECOMMENDATION_WEIGHTS,
+  clearSeenCooldowns,
+  loadSeenCooldownMap,
+  markProfileSeenCooldown,
+  scoreAndRankProfiles,
+} from '../src/lib/smartRecommendations';
 
 interface DiscoveryProps {
   userProfile: UserProfile;
@@ -17,15 +24,23 @@ interface DiscoveryProps {
   hangoutSpots?: HangoutSpot[];
   initialCity?: string;
   initialVibe?: string;
+  likedIds?: string[];
+  hasMoreProfiles?: boolean;
+  isLoadingProfiles?: boolean;
+  onLoadMore?: () => void;
   onLike: (match: MatchProfile) => void;
+  onUnlike?: (matchId: string) => void;
   onPass: (matchId: string) => void;
   onBoost: () => void;
   onOpenSafetyModal?: () => void;
   onOpenAlikaModal?: () => void;
   onReportBlockUser?: (match: MatchProfile) => void;
+  onSaveRecommendationWeights?: (weights: RecommendationWeights) => void;
 }
 
 export type GenderPreference = 'ALL' | 'Female' | 'Male' | 'Non-binary';
+
+const DISCOVERY_LANGUAGES = ['All', 'English', 'Swahili', 'Sheng', 'Kikuyu', 'Luo', 'Kamba', 'Kalenjin', 'Luhya', 'Kisii'];
 
 interface FilterState {
   minAge: number;
@@ -33,6 +48,8 @@ interface FilterState {
   maxDistance: number;
   genderPreference: GenderPreference;
   interests: string[];
+  language: string;
+  verifiedOnly: boolean;
 }
 
 const MIN_AGE_BOUND = 18;
@@ -64,11 +81,19 @@ const normalizeProfileGender = (gender?: string): 'Female' | 'Male' | 'Non-binar
   return 'Other';
 };
 
-export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hangoutSpots = [], initialCity, initialVibe, onLike, onPass, onBoost, onOpenAlikaModal, onReportBlockUser }) => {
+export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hangoutSpots = [], initialCity, initialVibe, likedIds = [], hasMoreProfiles = false, isLoadingProfiles = false, onLoadMore, onLike, onUnlike, onPass, onBoost, onOpenAlikaModal, onReportBlockUser, onSaveRecommendationWeights }) => {
   const toast = useToast();
   const [viewMode, setViewMode] = useState<'cards' | 'map' | 'heatmap'>('cards');
   const [selectedSpot, setSelectedSpot] = useState<HangoutSpot | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [smartRankEnabled, setSmartRankEnabled] = useState(true);
+  const [showWeightsPanel, setShowWeightsPanel] = useState(false);
+  const [recommendationWeights, setRecommendationWeights] = useState<RecommendationWeights>(
+    () => userProfile.recommendationWeights || DEFAULT_RECOMMENDATION_WEIGHTS
+  );
+  const [seenCooldownMap, setSeenCooldownMap] = useState<Record<string, number>>(() =>
+    loadSeenCooldownMap()
+  );
   const [selectedCity, setSelectedCity] = useState<string>(initialCity || 'All Kenya');
   const [selectedVibe, setSelectedVibe] = useState<string>(initialVibe || 'All Vibes');
   const [showInfo, setShowInfo] = useState(false);
@@ -84,12 +109,15 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
   // Sidebar & Filter State
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
   const [showDesktopSidebar, setShowDesktopSidebar] = useState(true);
+  const [detailMatch, setDetailMatch] = useState<MatchProfile | null>(null);
   const [filters, setFilters] = useState<FilterState>(() => ({
     minAge: DEFAULT_MIN_AGE,
     maxAge: DEFAULT_MAX_AGE,
     maxDistance: DEFAULT_MAX_DISTANCE,
     genderPreference: mapLookingForToGenderPreference(userProfile.lookingFor),
-    interests: []
+    interests: [],
+    language: 'All',
+    verifiedOnly: false,
   }));
   const [minAgeDraft, setMinAgeDraft] = useState<string>(String(DEFAULT_MIN_AGE));
   const [maxAgeDraft, setMaxAgeDraft] = useState<string>(String(DEFAULT_MAX_AGE));
@@ -164,11 +192,13 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
     if (filters.minAge !== DEFAULT_MIN_AGE || filters.maxAge !== DEFAULT_MAX_AGE) count += 1;
     if (filters.maxDistance !== DEFAULT_MAX_DISTANCE) count += 1;
     if (filters.interests.length > 0) count += 1;
+    if (filters.language !== 'All') count += 1;
+    if (filters.verifiedOnly) count += 1;
     return count;
   }, [filters]);
 
-  // Filtering Logic
-  const filteredMatches = useMemo(() => {
+  // Filtering Logic + Explainable Smart Ranking
+  const baseFilteredMatches = useMemo(() => {
     return matches.filter(match => {
       // City Filter
       if (selectedCity !== 'All Kenya') {
@@ -191,6 +221,15 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
         }
       }
 
+      // Verified Only Filter
+      if (filters.verifiedOnly && !match.isVerified) return false;
+
+      // Language Filter
+      if (filters.language !== 'All') {
+        const langs = (match.languages || []).map((l) => l.toLowerCase());
+        if (!langs.includes(filters.language.toLowerCase())) return false;
+      }
+
       // Age Filter
       if (match.age < filters.minAge || match.age > filters.maxAge) return false;
       
@@ -209,7 +248,26 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
     });
   }, [matches, filters, selectedCity, selectedVibe]);
 
-  const currentMatch = filteredMatches[currentIndex];
+  const rankedEntries = useMemo<RankedMatchProfile[]>(() => {
+    if (!smartRankEnabled) {
+      return baseFilteredMatches.map((profile) => ({
+        profile,
+        score: 0,
+        factors: [],
+        summaryText: '',
+        isOnCooldown: false,
+      }));
+    }
+    return scoreAndRankProfiles(userProfile, baseFilteredMatches, recommendationWeights, {
+      blockedIds: userProfile.blockedUserIds,
+      seenCooldownMap,
+    });
+  }, [smartRankEnabled, userProfile, baseFilteredMatches, recommendationWeights, seenCooldownMap]);
+
+  const filteredMatches = useMemo(() => rankedEntries.map((r) => r.profile), [rankedEntries]);
+  const currentRanked = rankedEntries[currentIndex];
+  const currentMatch = currentRanked?.profile;
+  const isCurrentLiked = Boolean(currentMatch && likedIds.includes(currentMatch.id));
 
   const sharedInterestsCount = useMemo(() => {
     if (!userProfile?.interests || !currentMatch?.interests) return 0;
@@ -304,6 +362,8 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
       maxDistance: DEFAULT_MAX_DISTANCE,
       genderPreference: 'ALL',
       interests: [],
+      language: 'All',
+      verifiedOnly: false,
     });
     setMinAgeDraft(String(DEFAULT_MIN_AGE));
     setMaxAgeDraft(String(DEFAULT_MAX_AGE));
@@ -313,15 +373,18 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
 
   const handleAction = (action: 'like' | 'pass') => {
     if (!currentMatch) return;
-    
+    const target = currentMatch;
+    const updatedSeen = markProfileSeenCooldown(target.id);
+    setSeenCooldownMap(updatedSeen);
+
     const screenWidth = window.innerWidth;
     setDragX(action === 'like' ? screenWidth + 200 : -screenWidth - 200);
     
     setTimeout(() => {
       if (action === 'like') {
-        onLike(currentMatch);
+        onLike(target);
       } else {
-        onPass(currentMatch.id);
+        onPass(target.id);
       }
       setCurrentIndex(prev => prev + 1);
     }, 200); 
@@ -662,6 +725,156 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
             })}
           </div>
         </section>
+        {/* Language Filter */}
+        <section aria-labelledby={isDrawer ? 'drawer-lang-heading' : 'sidebar-lang-heading'} className="pt-5 border-t border-slate-100 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 id={isDrawer ? 'drawer-lang-heading' : 'sidebar-lang-heading'} className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <Globe size={15} className="text-rose-600" /> Language
+            </h3>
+            <span className="text-xs font-semibold text-rose-600">{filters.language}</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {DISCOVERY_LANGUAGES.map((lang) => {
+              const selected = filters.language === lang;
+              return (
+                <button
+                  key={lang}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setFilters((prev) => ({ ...prev, language: lang }))}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                    selected
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {lang}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Verified Profiles Only */}
+        <section className="pt-5 border-t border-slate-100 flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <UserCheck size={15} className="text-emerald-600" /> Ngao Verified Only
+            </h3>
+            <p className="text-[11px] text-slate-500">Only show members verified by Pendo Admin</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={filters.verifiedOnly}
+            aria-label="Toggle Ngao Verified Only"
+            onClick={() => setFilters((prev) => ({ ...prev, verifiedOnly: !prev.verifiedOnly }))}
+            className={`min-h-[38px] px-3 rounded-xl text-xs font-extrabold cursor-pointer transition ${
+              filters.verifiedOnly ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {filters.verifiedOnly ? 'On' : 'All'}
+          </button>
+        </section>
+
+        {/* Smart Recommendation Weights */}
+        <section className="pt-5 border-t border-slate-100 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Sliders size={14} className="text-indigo-600" /> Smart Match Ranking
+              </h3>
+              <p className="text-[11px] text-slate-500">Explainable ranking by shared factors</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={smartRankEnabled}
+              aria-label="Toggle Smart Match Ranking"
+              onClick={() => setSmartRankEnabled((v) => !v)}
+              className={`min-h-[34px] px-3 rounded-xl text-xs font-extrabold cursor-pointer ${
+                smartRankEnabled ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              {smartRankEnabled ? 'Smart' : 'Default'}
+            </button>
+          </div>
+
+          {smartRankEnabled && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowWeightsPanel((v) => !v)}
+                className="w-full min-h-[36px] px-3 rounded-xl border border-indigo-200 bg-indigo-50/70 text-indigo-900 text-xs font-bold flex items-center justify-between cursor-pointer"
+              >
+                <span>Tune Priority Weights</span>
+                <span>{showWeightsPanel ? 'Hide' : 'Adjust'}</span>
+              </button>
+
+              {showWeightsPanel && (
+                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                  {(
+                    [
+                      { key: 'interests', label: 'Shared Interests' },
+                      { key: 'languages', label: 'Languages' },
+                      { key: 'location', label: 'Kenyan City / Proximity' },
+                      { key: 'lookingFor', label: 'Connection Intent' },
+                      { key: 'completeness', label: 'Profile Completeness' },
+                      { key: 'trust', label: 'Ngao Trust Score' },
+                    ] as const
+                  ).map((item) => (
+                    <div key={item.key} className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                        <span>{item.label}</span>
+                        <span className="font-mono text-indigo-700">{recommendationWeights[item.key]}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={40}
+                        value={recommendationWeights[item.key]}
+                        aria-label={`${item.label} weight`}
+                        onChange={(e) => {
+                          const next = {
+                            ...recommendationWeights,
+                            [item.key]: parseInt(e.target.value, 10) || 0,
+                          };
+                          setRecommendationWeights(next);
+                          onSaveRecommendationWeights?.(next);
+                        }}
+                        className="w-full accent-indigo-600 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                      />
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecommendationWeights(DEFAULT_RECOMMENDATION_WEIGHTS);
+                        onSaveRecommendationWeights?.(DEFAULT_RECOMMENDATION_WEIGHTS);
+                      }}
+                      className="text-[11px] font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                    >
+                      Reset Weights
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearSeenCooldowns();
+                        setSeenCooldownMap({});
+                        setCurrentIndex(0);
+                        toast.info('Seen profile cooldown cleared.');
+                      }}
+                      className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                    >
+                      Reset Seen Queue
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       {/* Footer CTA (Sticky on Mobile Drawer, Summary on Desktop Sidebar) */}
@@ -687,17 +900,42 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
   );
 
   const renderCard = () => {
+    if (isLoadingProfiles && matches.length === 0) {
+      return (
+        <div className="flex-1 bg-white rounded-3xl shadow-xl mb-6 p-6 flex flex-col justify-end gap-3 animate-pulse border border-slate-200">
+          <div className="flex-1 rounded-2xl bg-slate-200" />
+          <div className="h-6 w-2/3 bg-slate-200 rounded-lg" />
+          <div className="h-4 w-1/2 bg-slate-100 rounded-lg" />
+        </div>
+      );
+    }
+
     if (!currentMatch) {
       return (
         <div className="flex flex-col items-center justify-center flex-1 p-8 text-center animate-fade-in">
           <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mb-4">
             <SlidersHorizontal size={28} className="text-slate-400" />
           </div>
-          <h3 className="text-xl font-bold text-slate-900 mb-2">No matches found</h3>
+          <h3 className="text-xl font-bold text-slate-900 mb-2">
+            {filteredMatches.length > 0 ? 'You have seen every match in this batch' : 'No matches found'}
+          </h3>
           <p className="text-slate-500 text-sm mb-6 max-w-xs">
-            Try widening your age range, gender preference, or distance in the filter sidebar.
+            {hasMoreProfiles
+              ? 'Load the next page of verified Kenyan profiles or widen your discovery filters.'
+              : 'Try widening your age range, language, or distance in the filter sidebar.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {hasMoreProfiles && onLoadMore && (
+              <button
+                type="button"
+                disabled={isLoadingProfiles}
+                onClick={onLoadMore}
+                className="min-h-[44px] px-5 py-2.5 bg-rose-600 text-white rounded-xl font-bold text-sm shadow-sm hover:bg-rose-700 disabled:opacity-60 flex items-center gap-2 cursor-pointer"
+              >
+                {isLoadingProfiles && <Loader2 size={15} className="animate-spin" />}
+                <span>Load More Profiles</span>
+              </button>
+            )}
             <button 
               type="button"
               onClick={resetFilters}
@@ -711,7 +949,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                 setShowMobileSidebar(true);
                 setShowDesktopSidebar(true);
               }}
-              className="min-h-[44px] px-5 py-2.5 bg-rose-600 text-white rounded-xl font-semibold text-sm shadow-sm hover:bg-rose-700 transition-colors cursor-pointer lg:hidden"
+              className="min-h-[44px] px-5 py-2.5 bg-slate-100 text-slate-800 rounded-xl font-semibold text-sm hover:bg-slate-200 transition-colors cursor-pointer lg:hidden"
             >
               Adjust Filters
             </button>
@@ -786,6 +1024,17 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                 {!currentMatch.isVerified && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/70 text-slate-200 text-[10px] font-bold uppercase tracking-wider backdrop-blur-sm">
                     {currentMatch.trustScore || 74}% Trust Score
+                  </span>
+                )}
+                {smartRankEnabled && currentRanked && currentRanked.score > 0 && (
+                  <span
+                    className="px-2 py-0.5 rounded bg-indigo-600/90 text-white text-[10px] font-extrabold tracking-wide backdrop-blur-sm"
+                    title={currentRanked.summaryText}
+                  >
+                    {currentRanked.score}% Fit
+                    {currentRanked.factors[0]
+                      ? ` · ${currentRanked.factors[0].label}`
+                      : ''}
                   </span>
                 )}
                 {isCompatible && (
@@ -1201,24 +1450,168 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
             {renderCard()}
 
             {currentMatch && (
-              <div className="flex justify-center items-center gap-8 pb-2 shrink-0">
+              <div className="flex justify-center items-center gap-6 pb-2 shrink-0">
                 <button 
                   type="button"
                   aria-label="Pass Match"
                   onClick={() => handleAction('pass')}
-                  className="w-16 h-16 rounded-full bg-white shadow-lg text-slate-400 flex items-center justify-center hover:bg-slate-50 hover:text-rose-500 transition-all active:scale-95 border border-slate-100 z-10 cursor-pointer"
+                  className="w-16 h-16 rounded-full bg-white shadow-lg text-slate-500 flex items-center justify-center hover:bg-slate-50 hover:text-rose-600 transition-all active:scale-95 border border-slate-100 z-10 cursor-pointer"
                 >
-                  <X size={32} />
+                  <X size={30} />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="View Public Profile"
+                  onClick={() => setDetailMatch(currentMatch)}
+                  className="min-h-[44px] px-4 rounded-full bg-white shadow-md text-slate-800 text-xs font-bold border border-slate-200 hover:bg-slate-50 z-10 cursor-pointer"
+                >
+                  Full Profile
                 </button>
                 
                 <button 
                   type="button"
-                  aria-label="Like Match"
-                  onClick={() => handleAction('like')}
-                  className="w-20 h-20 rounded-full bg-rose-600 shadow-xl shadow-rose-200 text-white flex items-center justify-center hover:bg-rose-700 transition-all active:scale-95 z-10 cursor-pointer"
+                  aria-label={isCurrentLiked ? 'Remove Interest' : 'Like Match'}
+                  onClick={() => {
+                    if (isCurrentLiked && onUnlike) {
+                      onUnlike(currentMatch.id);
+                    } else {
+                      handleAction('like');
+                    }
+                  }}
+                  className={`w-20 h-20 rounded-full shadow-xl text-white flex items-center justify-center transition-all active:scale-95 z-10 cursor-pointer ${
+                    isCurrentLiked
+                      ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200'
+                      : 'bg-rose-600 hover:bg-rose-700 shadow-rose-200'
+                  }`}
                 >
-                  <Heart size={40} fill="currentColor" />
+                  <Heart size={38} fill="currentColor" />
                 </button>
+              </div>
+            )}
+
+            {/* Public Profile Detail Modal */}
+            {detailMatch && (
+              <div
+                className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in no-swipe"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`${detailMatch.name} Public Profile`}
+                onClick={() => setDetailMatch(null)}
+              >
+                <div
+                  className="bg-white w-full max-w-md max-h-[88vh] rounded-3xl overflow-hidden shadow-2xl flex flex-col"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="relative h-64 bg-slate-200 shrink-0">
+                    <SafeAvatar
+                      src={detailMatch.photoUrl}
+                      name={detailMatch.name}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDetailMatch(null)}
+                      aria-label="Close Public Profile"
+                      className="absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-full bg-slate-900/70 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+                  <div className="p-5 overflow-y-auto space-y-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xl font-black text-slate-900">
+                          {detailMatch.name}, {detailMatch.age}
+                        </h3>
+                        {detailMatch.isVerified ? (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                            Ngao Verified
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">
+                            Unverified
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">
+                        {detailMatch.location}{detailMatch.neighborhood ? ` · ${detailMatch.neighborhood}` : ''} · {detailMatch.lookingFor || 'Meaningful Connection'}
+                      </p>
+                    </div>
+
+                    <p className="text-sm text-slate-700 leading-relaxed">{detailMatch.bio}</p>
+
+                    {detailMatch.photoUrls && detailMatch.photoUrls.length > 1 && (
+                      <div>
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">Photos</p>
+                        <div className="grid grid-cols-3 gap-2">
+                          {detailMatch.photoUrls.map((url, idx) => (
+                            <SafeAvatar
+                              key={idx}
+                              src={url}
+                              name={`${detailMatch.name} photo ${idx + 1}`}
+                              className="w-full aspect-square rounded-xl object-cover border border-slate-200"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {detailMatch.languages && detailMatch.languages.length > 0 && (
+                      <div>
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1">Languages</p>
+                        <p className="text-xs font-semibold text-slate-800">{detailMatch.languages.join(' · ')}</p>
+                      </div>
+                    )}
+
+                    {detailMatch.interests && detailMatch.interests.length > 0 && (
+                      <div>
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-1">Interests</p>
+                        <p className="text-xs font-semibold text-slate-800">{detailMatch.interests.join(' · ')}</p>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                      {onReportBlockUser && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = detailMatch;
+                            setDetailMatch(null);
+                            onReportBlockUser(target);
+                          }}
+                          className="min-h-[44px] px-4 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                        >
+                          Report / Block
+                        </button>
+                      )}
+                      {likedIds.includes(detailMatch.id) && onUnlike ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUnlike(detailMatch.id);
+                            setDetailMatch(null);
+                          }}
+                          className="flex-1 min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Remove Interest
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onLike(detailMatch);
+                            setDetailMatch(null);
+                            setCurrentIndex((prev) => prev + 1);
+                          }}
+                          className="flex-1 min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Express Interest ❤️
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </div>

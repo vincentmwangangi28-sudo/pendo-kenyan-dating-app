@@ -1,0 +1,39 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global Default-Deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVincentAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'vincentmwangangi28@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isSafeImageUpload() {
+      return request.resource != null &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Public member profile images stored via Firebase Storage
+    match /profiles/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeImageUpload());
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+
+    // Strictly private verification selfies/documents (owner & verified admin ONLY)
+    match /verifications/{userId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+      allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeImageUpload());
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+  }
+}
