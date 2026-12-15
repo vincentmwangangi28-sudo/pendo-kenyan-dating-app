@@ -490,6 +490,8 @@ export async function runScheduledJob(
       case 'EPHEMERAL_VOICE_ROOM_CLEANUP': {
         const now = Date.now();
         if (adminDb) {
+          let roomsCleaned = 0;
+          let storiesCleaned = 0;
           try {
             const roomsSnap = await adminDb
               .collection('voiceRooms')
@@ -498,14 +500,24 @@ export async function runScheduledJob(
               .get();
             for (const roomDoc of roomsSnap.docs) {
               await roomDoc.ref.delete();
-              processedCount += 1;
+              roomsCleaned += 1;
             }
-            details = `Removed ${processedCount} expired ephemeral voice lounges.`;
-          } catch {
-            details = 'Voice lounge TTL check completed (expiresAt < now filtered cleanly on read).';
-          }
+          } catch {}
+          try {
+            const storiesSnap = await adminDb
+              .collection('stories')
+              .where('expiresAt', '<=', now)
+              .limit(50)
+              .get();
+            for (const storyDoc of storiesSnap.docs) {
+              await storyDoc.ref.delete();
+              storiesCleaned += 1;
+            }
+          } catch {}
+          processedCount = roomsCleaned + storiesCleaned;
+          details = `Removed ${roomsCleaned} expired ephemeral voice lounges and ${storiesCleaned} expired 24-hour stories.`;
         } else {
-          details = 'Ephemeral voice room expiry check completed.';
+          details = 'Ephemeral voice room & 24-hour story expiry check completed.';
         }
         break;
       }

@@ -29,6 +29,7 @@ import {
   updateDoc,
   deleteDoc,
   query,
+  where,
   orderBy,
   limit,
   serverTimestamp,
@@ -525,7 +526,7 @@ export async function uploadSocialMediaToStorage(params: {
     folder === 'albums' && subId
       ? `albums/${uid}/${subId}/${fileName}`
       : folder === 'circles' && subId
-      ? `circles/${subId}/${fileName}`
+      ? `circles/${subId}/${uid}/${fileName}`
       : `${folder}/${uid}/${fileName}`;
 
   try {
@@ -878,6 +879,23 @@ export async function deleteUserAccountDataInFirestore(): Promise<void> {
   const uid = user.uid;
   if (!isFirestoreOffline() && !user.isAnonymous) {
     try {
+      const cleanupQueries = [
+        query(collection(db, 'swipes'), where('swiperId', '==', uid), limit(100)),
+        query(collection(db, 'follows'), where('followerId', '==', uid), limit(100)),
+        query(collection(db, 'connections'), where('participants', 'array-contains', uid), limit(100)),
+        query(collection(db, 'blocks'), where('blockerId', '==', uid), limit(100)),
+        query(collection(db, 'bookmarks', uid, 'items'), limit(100)),
+        query(collection(db, 'mutes', uid, 'users'), limit(100)),
+        query(collection(db, 'hashtagFollows', uid, 'tags'), limit(100)),
+        query(collection(db, 'notifications', uid, 'items'), limit(100)),
+      ];
+      await Promise.all(
+        cleanupQueries.map(async (q) => {
+          const snap = await getDocs(q).catch(() => null);
+          if (!snap) return;
+          await Promise.all(snap.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+        })
+      );
       await deleteDoc(doc(db, 'users', uid, 'private', 'info')).catch(() => {});
       await deleteDoc(doc(db, 'notificationPreferences', uid)).catch(() => {});
       await deleteDoc(doc(db, 'storageUsage', uid)).catch(() => {});

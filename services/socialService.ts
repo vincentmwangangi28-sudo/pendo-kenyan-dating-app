@@ -12,6 +12,7 @@ import {
   limit,
   startAfter,
   increment,
+  runTransaction,
   onSnapshot,
   arrayUnion,
   arrayRemove,
@@ -1152,32 +1153,38 @@ export async function rsvpToEvent(params: {
   status: EventRsvpRecord['status'];
 }): Promise<void> {
   if (!canUseLiveFirestore()) return;
+  const eventRef = doc(db, 'events', params.event.id);
   const rsvpRef = doc(db, 'events', params.event.id, 'rsvps', params.userId);
-  const prevSnap = await getDoc(rsvpRef).catch(() => null);
-  const prevStatus = prevSnap?.exists() ? (prevSnap.data() as EventRsvpRecord).status : 'CANCELLED';
 
-  await setDoc(rsvpRef, {
-    eventId: params.event.id,
-    userId: params.userId,
-    userName: params.userName.slice(0, 80),
-    userPhoto: (params.userPhoto || '').slice(0, 2048),
-    status: params.status,
-    updatedAt: Date.now(),
+  await runTransaction(db, async (tx) => {
+    const [eventSnap, prevSnap] = await Promise.all([tx.get(eventRef), tx.get(rsvpRef)]);
+    const prevStatus = prevSnap.exists() ? (prevSnap.data() as EventRsvpRecord).status : 'CANCELLED';
+
+    tx.set(rsvpRef, {
+      eventId: params.event.id,
+      userId: params.userId,
+      userName: params.userName.slice(0, 80),
+      userPhoto: (params.userPhoto || '').slice(0, 2048),
+      status: params.status,
+      updatedAt: Date.now(),
+    });
+
+    if (!eventSnap.exists()) return;
+    const evData = eventSnap.data() as SocialEvent;
+    let goingDelta = 0;
+    let interestedDelta = 0;
+    if (prevStatus === 'GOING') goingDelta -= 1;
+    if (prevStatus === 'INTERESTED') interestedDelta -= 1;
+    if (params.status === 'GOING') goingDelta += 1;
+    if (params.status === 'INTERESTED') interestedDelta += 1;
+
+    if (goingDelta !== 0 || interestedDelta !== 0) {
+      tx.update(eventRef, {
+        attendeeCount: Math.max(0, Number(evData.attendeeCount || 0) + goingDelta),
+        interestedCount: Math.max(0, Number(evData.interestedCount || 0) + interestedDelta),
+      });
+    }
   });
-
-  let goingDelta = 0;
-  let interestedDelta = 0;
-  if (prevStatus === 'GOING') goingDelta -= 1;
-  if (prevStatus === 'INTERESTED') interestedDelta -= 1;
-  if (params.status === 'GOING') goingDelta += 1;
-  if (params.status === 'INTERESTED') interestedDelta += 1;
-
-  if (goingDelta !== 0 || interestedDelta !== 0) {
-    await updateDoc(doc(db, 'events', params.event.id), {
-      ...(goingDelta !== 0 ? { attendeeCount: increment(goingDelta) } : {}),
-      ...(interestedDelta !== 0 ? { interestedCount: increment(interestedDelta) } : {}),
-    }).catch(() => {});
-  }
 
   if (params.event.hostId !== params.userId && params.status !== 'CANCELLED') {
     await sendNotificationWithDedupe({

@@ -231,13 +231,17 @@ export const SafetyVerificationModal: React.FC<SafetyVerificationModalProps> = (
     };
 
     try {
-      await fetch('/api/safety/checkin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(checkin)
-      }).catch(() => {});
-
       if (auth.currentUser && !auth.currentUser.isAnonymous) {
+        const idToken = await auth.currentUser.getIdToken();
+        await fetch('/api/safety/checkin', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify(checkin)
+        }).catch(() => {});
+
         await setDoc(doc(db, 'safetyCheckins', checkin.id), checkin).catch(() => {});
       }
     } catch (err) {

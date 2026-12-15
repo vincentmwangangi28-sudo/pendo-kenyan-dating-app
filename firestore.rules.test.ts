@@ -110,3 +110,36 @@ test('Stage 6 Rules: Posts, stories, albums, follows, connections, mutes, events
   assert.match(storageRulesText, /match \/albums\/\{userId\}\/\{albumId\}\/\{fileName\}/);
 });
 
+test('Stage 7 Hardening: Anonymous exclusion, +/-1 counter bounds, DM integrity, COMMUNITY membership gate, and scoped circle storage', () => {
+  // Anonymous users excluded in both Firestore and Storage rules
+  assert.match(rulesText, /request\.auth\.token\.firebase\.sign_in_provider != 'anonymous'/);
+  assert.match(storageRulesText, /request\.auth\.token\.firebase\.sign_in_provider != 'anonymous'/);
+
+  // Bounded +/-1 counter helper used across circles, posts, comments, stories, events, hashtags
+  assert.match(rulesText, /function isCounterDeltaValid\(oldVal, newVal, minVal\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.memberCount, incoming\(\)\.memberCount, 0\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.likesCount, incoming\(\)\.likesCount, 0\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.commentsCount, incoming\(\)\.commentsCount, 0\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.sharesCount, incoming\(\)\.sharesCount, 0\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.viewersCount, incoming\(\)\.viewersCount, 0\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.attendeeCount, incoming\(\)\.attendeeCount, 0\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.interestedCount, incoming\(\)\.interestedCount, 0\)/);
+  assert.match(rulesText, /isCounterDeltaValid\(existing\(\)\.postsCount, incoming\(\)\.postsCount, 0\)/);
+
+  // 1-on-1 DM sessions cannot mutate participants or be deleted by non-admins
+  assert.match(rulesText, /existing\(\)\.isGroup == true && incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\['participants'\]\)/);
+  assert.match(rulesText, /allow delete: if isSignedIn\(\) && isValidId\(sessionId\) && \(\s*\(existing\(\)\.isGroup == true && request\.auth\.uid in existing\(\)\.participants\)/);
+
+  // COMMUNITY visibility requires active membership in circle
+  assert.match(rulesText, /postData\.visibility == 'COMMUNITY'[\s\S]*?exists\(\/databases\/\$\(database\)\/documents\/circles\/\$\(postData\.circleId\)\/members\/\$\(request\.auth\.uid\)\)/);
+  assert.match(rulesText, /eventData\.visibility == 'COMMUNITY'[\s\S]*?exists\(\/databases\/\$\(database\)\/documents\/circles\/\$\(eventData\.circleId\)\/members\/\$\(request\.auth\.uid\)\)/);
+
+  // Circle storage gallery uploads scoped to uploader UID; legacy path admin-only write/delete
+  assert.match(storageRulesText, /match \/circles\/\{circleId\}\/\{userId\}\/\{fileName\}[\s\S]*?request\.auth\.uid == userId/);
+  assert.match(storageRulesText, /match \/circles\/\{circleId\}\/\{fileName\}[\s\S]*?allow write: if isVincentAdmin\(\)/);
+
+  // No .get() regression anywhere
+  assert.doesNotMatch(rulesText, /\.get\(/);
+});
+
+

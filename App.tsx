@@ -2819,6 +2819,26 @@ const App: React.FC = () => {
     }));
   };
 
+  const handleReactToMessage = (matchId: string, messageId: string, reactions: Record<string, number>) => {
+    const currentChat = chats.find((c) => c.matchId === matchId);
+    if (authUser && !authUser.isAnonymous && !isOffline && !currentChat?.isSampleChat) {
+      loadDataService()
+        .then((dataSvc) => dataSvc.updateChatMessageReactionInFirestore(matchId, messageId, reactions))
+        .catch(() => {});
+      return;
+    }
+    setChats((prev) =>
+      prev.map((chat) =>
+        chat.matchId === matchId
+          ? {
+              ...chat,
+              messages: chat.messages.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
+            }
+          : chat
+      )
+    );
+  };
+
   const handleShareMeetLinkInChat = (chatId: string, text: string) => {
     const newMessage: ChatMessage = {
       id: Date.now().toString(),
@@ -3894,6 +3914,7 @@ const App: React.FC = () => {
               onSendMessage={handleSendMessage}
               onSendZawadi={handleSendZawadi}
               onDeleteMessage={handleDeleteMessage}
+              onReactToMessage={handleReactToMessage}
               onUnmatchUser={handleUnmatchUser}
               onBlockUser={(id) => handleBlockUser(partnerUid || id, activeSession.matchName)}
               onOpenReportBlock={(id, name) => setReportTarget({ id: partnerUid || id, name })}

@@ -40,10 +40,17 @@ const FALLBACK_EVENTS = [
  */
 async function callGeminiApi<T>(action: string, args: any[] = []): Promise<T> {
   try {
+    const fb = await import("./firebase");
+    const currentUser = fb.auth.currentUser;
+    if (!currentUser || currentUser.isAnonymous) {
+      throw new Error(`Guest preview local fallback active for ${action}`);
+    }
+    const idToken = await currentUser.getIdToken();
     const response = await fetch("/api/gemini/call", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify({ action, args }),
     });

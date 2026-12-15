@@ -7,7 +7,8 @@ service firebase.storage {
     }
 
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
     function isVincentAdmin() {
@@ -77,10 +78,17 @@ service firebase.storage {
       allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
     }
 
-    // Stage 6 Community Circle Gallery Media
+    // Stage 6 Community Circle Gallery Media (uploader-scoped write & delete)
+    match /circles/{circleId}/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeSocialImageUpload());
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+
+    // Legacy Circle Gallery Media path (read-only + admin delete)
     match /circles/{circleId}/{fileName} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn() && (request.resource == null || isSafeSocialImageUpload());
+      allow write: if isVincentAdmin() && (request.resource == null || isSafeSocialImageUpload());
       allow delete: if isSignedIn() && isVincentAdmin();
     }
   }

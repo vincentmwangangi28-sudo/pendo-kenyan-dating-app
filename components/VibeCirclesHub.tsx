@@ -396,12 +396,24 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
     setRsvpPendingId(event.id);
     setRsvpFeedback(null);
     try {
+      const { auth } = await import('../services/firebase');
+      if (isGuestUser || !auth.currentUser || auth.currentUser.isAnonymous) {
+        setRsvpFeedback({
+          eventId: event.id,
+          type: 'err',
+          msg: `${event.vibeCircle} requires verified members (Trust Score ${event.minTrustScore}%+) — sign in and complete Live Selfie Verification to RSVP.`,
+        });
+        return;
+      }
+      const idToken = await auth.currentUser.getIdToken();
       const res = await fetch('/api/vibes/rsvp', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           eventId: event.id,
-          userId,
           userName: userProfile.name || 'Pendo Member',
           userAge,
           userTrustScore: trustScore,

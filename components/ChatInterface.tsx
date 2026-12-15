@@ -614,6 +614,7 @@ interface ChatRoomProps {
   onSendMessage: (text: string, imageUrl?: string, audioUrl?: string) => void;
   onSendZawadi?: (giftId: string, giftName: string) => Promise<void> | void;
   onDeleteMessage: (matchId: string, msgId: string) => void;
+  onReactToMessage?: (matchId: string, msgId: string, reactions: Record<string, number>) => void;
   onUnmatchUser?: (targetId: string) => Promise<void> | void;
   onBlockUser?: (matchId: string) => void;
   onOpenReportBlock?: (targetId: string, targetName: string) => void;
@@ -645,6 +646,7 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   onSendMessage,
   onSendZawadi,
   onDeleteMessage,
+  onReactToMessage,
   onUnmatchUser,
   onBlockUser,
   onOpenReportBlock,
@@ -824,36 +826,30 @@ export const ChatRoom: React.FC<ChatRoomProps> = ({
   };
 
   const handleReaction = (msgId: string, emoji: string) => {
-    // Optimistic update locally (In real app, this would sync with backend)
-    setLocalReactions(prev => {
-       const currentReactions = prev[msgId] || session.messages.find(m => m.id === msgId)?.reactions || {};
-       const prevUserReaction = localUserReactions[msgId];
-       
-       let newReactions = { ...currentReactions };
-       
-       // Remove previous reaction if exists
-       if (prevUserReaction) {
-          newReactions[prevUserReaction] = Math.max(0, (newReactions[prevUserReaction] || 1) - 1);
-          if (newReactions[prevUserReaction] === 0) delete newReactions[prevUserReaction];
-       }
-       
-       // Add new reaction (toggle off if clicking same)
-       if (prevUserReaction !== emoji) {
-          newReactions[emoji] = (newReactions[emoji] || 0) + 1;
-       }
+    const currentReactions = localReactions[msgId] || session.messages.find(m => m.id === msgId)?.reactions || {};
+    const prevUserReaction = localUserReactions[msgId];
+    const newReactions = { ...currentReactions };
 
-       return { ...prev, [msgId]: newReactions };
-    });
+    if (prevUserReaction) {
+      newReactions[prevUserReaction] = Math.max(0, (newReactions[prevUserReaction] || 1) - 1);
+      if (newReactions[prevUserReaction] === 0) delete newReactions[prevUserReaction];
+    }
 
+    if (prevUserReaction !== emoji) {
+      newReactions[emoji] = (newReactions[emoji] || 0) + 1;
+    }
+
+    setLocalReactions(prev => ({ ...prev, [msgId]: newReactions }));
     setLocalUserReactions(prev => {
-        if (prev[msgId] === emoji) {
-            const next = { ...prev };
-            delete next[msgId];
-            return next;
-        }
-        return { ...prev, [msgId]: emoji };
+      if (prev[msgId] === emoji) {
+        const next = { ...prev };
+        delete next[msgId];
+        return next;
+      }
+      return { ...prev, [msgId]: emoji };
     });
-    
+
+    onReactToMessage?.(session.matchId, msgId, newReactions);
     setReactionMenuMsgId(null);
   };
 

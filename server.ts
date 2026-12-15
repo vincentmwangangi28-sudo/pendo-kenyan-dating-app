@@ -4,7 +4,13 @@ import http from "http";
 import path from "path";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer as createViteServer } from "vite";
-import { requireAuth, requireVincentAdmin, AuthRequest } from "./src/middleware/auth.ts";
+import {
+  requireAuth,
+  requireVincentAdmin,
+  verifyFirebaseIdToken,
+  isSelfOrVincentAdmin,
+  AuthRequest,
+} from "./src/middleware/auth.ts";
 import { getOrCreateUser } from "./src/db/users.ts";
 import * as geminiServer from "./services/geminiServerService.ts";
 import {
@@ -32,6 +38,7 @@ import {
 import {
   applyStrictCorsHeaders,
   createRateLimiter,
+  isAllowedOrigin,
   parseAdultAge,
   validateGeminiRequestBody,
   validateReportPayload,
@@ -72,13 +79,32 @@ async function startServer() {
     });
   };
 
-  wss.on("connection", (ws, req) => {
-    let userId = "guest_user";
+  wss.on("connection", async (ws, req) => {
+    const origin = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+    if (origin && !isAllowedOrigin(origin)) {
+      ws.close(4403, "Origin not allowed");
+      return;
+    }
+
+    let requestedUserId = "";
+    let token = "";
     try {
       const url = new URL(req.url || "/ws/events", "http://localhost");
-      userId = (url.searchParams.get("userId") || "guest_user").slice(0, 128);
+      requestedUserId = (url.searchParams.get("userId") || "").trim().slice(0, 128);
+      token = (url.searchParams.get("token") || "").trim();
     } catch {}
 
+    const decoded = await verifyFirebaseIdToken(token);
+    if (!decoded) {
+      ws.close(4401, "Unauthorized");
+      return;
+    }
+    if (requestedUserId && requestedUserId !== decoded.uid) {
+      ws.close(4403, "Forbidden");
+      return;
+    }
+
+    const userId = decoded.uid;
     if (!wsClientsByUser.has(userId)) {
       wsClientsByUser.set(userId, new Set());
     }
@@ -212,11 +238,12 @@ async function startServer() {
     return res.json({ meetups });
   });
 
-  app.post("/api/vibes/rsvp", async (req, res) => {
+  app.post("/api/vibes/rsvp", requireAuth, async (req: AuthRequest, res) => {
     try {
-      const { eventId, userId, userName, userAge, userTrustScore } = req.body || {};
-      if (!eventId || !userId) {
-        return res.status(400).json({ error: "eventId and userId are required." });
+      const { eventId, userName, userAge, userTrustScore } = req.body || {};
+      const userId = req.user!.uid;
+      if (!eventId) {
+        return res.status(400).json({ error: "eventId is required." });
       }
       const ageCheck = parseAdultAge(userAge);
       if ('error' in ageCheck) {
@@ -224,10 +251,10 @@ async function startServer() {
       }
       const result = await toggleVibeMeetupRsvp({
         eventId: String(eventId),
-        userId: String(userId),
-        userName: String(userName || "Pendo Member").slice(0, 80),
+        userId,
+        userName: String(userName || req.user?.name || "Pendo Member").slice(0, 80),
         userAge: ageCheck.age,
-        userTrustScore: Number(userTrustScore) || 0,
+        userTrustScore: Math.max(0, Math.min(100, Number(userTrustScore) || 0)),
       });
 
       if ('error' in result) {
@@ -237,7 +264,7 @@ async function startServer() {
       if (result.action === "JOINED") {
         const notif: AppNotification = {
           id: `meetup_${result.event.id}_${userId}_${Date.now()}`,
-          userId: String(userId),
+          userId,
           type: "MEETUP",
           title: `RSVP Confirmed · ${result.event.vibeCircle}`,
           body: `${result.event.title} at ${result.event.venueName} (${result.event.dateLabel}).`,
@@ -247,7 +274,7 @@ async function startServer() {
           createdAt: Date.now(),
         };
         addUserNotification(notif);
-        broadcastUserEvent(String(userId), { type: "NOTIFICATION", notification: notif });
+        broadcastUserEvent(userId, { type: "NOTIFICATION", notification: notif });
       }
 
       broadcastAll({ type: "MEETUP_UPDATED", event: result.event });
@@ -257,63 +284,77 @@ async function startServer() {
     }
   });
 
-  // Real-Time Notifications & Web Push Endpoints
-  app.get("/api/notifications/:userId", (req, res) => {
-    const notifications = getUserNotifications(req.params.userId);
+  // Real-Time Notifications & Web Push Endpoints (Authenticated & Ownership-Scoped)
+  app.get("/api/notifications/:userId", requireAuth, (req: AuthRequest, res) => {
+    const targetUserId = String(req.params.userId || "").trim();
+    if (!targetUserId || !isSelfOrVincentAdmin(req, targetUserId)) {
+      return res.status(403).json({ error: "Forbidden: Cannot read another user's notifications." });
+    }
+    const notifications = getUserNotifications(targetUserId);
     return res.json({ notifications });
   });
 
-  app.post("/api/notifications/read", (req, res) => {
+  app.post("/api/notifications/read", requireAuth, (req: AuthRequest, res) => {
     const { userId, notificationId } = req.body || {};
-    if (!userId) {
-      return res.status(400).json({ error: "userId is required." });
+    const targetUserId = String(userId || req.user!.uid).trim();
+    if (!isSelfOrVincentAdmin(req, targetUserId)) {
+      return res.status(403).json({ error: "Forbidden: Cannot modify another user's notifications." });
     }
-    const notifications = markUserNotificationsRead(String(userId), notificationId ? String(notificationId) : undefined);
+    const notifications = markUserNotificationsRead(targetUserId, notificationId ? String(notificationId) : undefined);
     return res.json({ success: true, notifications });
   });
 
-  app.post("/api/notifications/trigger", (req, res) => {
+  app.post("/api/notifications/trigger", requireAuth, (req: AuthRequest, res) => {
     const { userId, type, title, body, targetView, targetId } = req.body || {};
-    if (!userId || !title) {
-      return res.status(400).json({ error: "userId and title are required." });
+    const targetUserId = String(userId || req.user!.uid).trim();
+    if (!isSelfOrVincentAdmin(req, targetUserId)) {
+      return res.status(403).json({ error: "Forbidden: Cannot send notifications to another user's inbox." });
+    }
+    if (!title) {
+      return res.status(400).json({ error: "title is required." });
     }
     const notif: AppNotification = {
       id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      userId: String(userId),
+      userId: targetUserId,
       type: (type as AppNotification["type"]) || "CIRCLE",
-      title: String(title),
-      body: String(body || ""),
+      title: String(title).slice(0, 140),
+      body: String(body || "").slice(0, 400),
       read: false,
       targetView,
-      targetId,
+      targetId: targetId ? String(targetId).slice(0, 128) : undefined,
       createdAt: Date.now(),
     };
     addUserNotification(notif);
-    broadcastUserEvent(String(userId), { type: "NOTIFICATION", notification: notif });
+    broadcastUserEvent(targetUserId, { type: "NOTIFICATION", notification: notif });
     return res.json({ success: true, notification: notif });
   });
 
-  app.post("/api/notifications/subscribe", async (req, res) => {
+  app.post("/api/notifications/subscribe", requireAuth, async (req: AuthRequest, res) => {
     const { userId, endpoint, keys } = req.body || {};
-    if (!userId || !endpoint) {
-      return res.status(400).json({ error: "userId and endpoint are required." });
+    const targetUserId = String(userId || req.user!.uid).trim();
+    if (!isSelfOrVincentAdmin(req, targetUserId)) {
+      return res.status(403).json({ error: "Forbidden: Cannot register push subscription for another user." });
+    }
+    if (!endpoint) {
+      return res.status(400).json({ error: "endpoint is required." });
     }
     const result = await savePushSubscription({
-      userId: String(userId),
-      endpoint: String(endpoint),
+      userId: targetUserId,
+      endpoint: String(endpoint).slice(0, 512),
       p256dh: keys?.p256dh,
       authKey: keys?.auth,
     });
     return res.json({ success: true, ...result });
   });
 
-  // Live Date Safety Check-In Endpoint
-  app.post("/api/safety/checkin", moderationRateLimiter, async (req, res) => {
+  // Live Date Safety Check-In Endpoint (Authenticated & UID-bound)
+  app.post("/api/safety/checkin", requireAuth, moderationRateLimiter, async (req: AuthRequest, res) => {
     try {
       const check = validateSafetyCheckinPayload(req.body);
       if ('error' in check) {
         return res.status(check.status).json({ error: check.error });
       }
+      check.checkin.userId = req.user!.uid;
       const saved = saveSafetyCheckin(check.checkin);
       return res.json({
         success: true,
@@ -395,8 +436,8 @@ async function startServer() {
     res.status(200).send("8zvbpmffgtwz251x44qqw5h5ugnvyyva");
   });
 
-  // IndexNow API Submission Endpoint for Ahrefs, Bing & Search Engines
-  app.post("/api/indexnow/submit", async (req, res) => {
+  // IndexNow API Submission Endpoint (Authenticated Admin Only)
+  app.post("/api/indexnow/submit", requireVincentAdmin, async (req: AuthRequest, res) => {
     try {
       const canonicalHost = "www.pendo.website";
       const key = "8zvbpmffgtwz251x44qqw5h5ugnvyyva";
@@ -665,7 +706,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/gemini/call", geminiRateLimiter, async (req, res) => {
+  app.post("/api/gemini/call", requireAuth, geminiRateLimiter, async (req: AuthRequest, res) => {
     try {
       const check = validateGeminiRequestBody(req.body);
       if ('error' in check) {

@@ -9,6 +9,17 @@ let cachedBackendCapability: { supported: boolean; checkedAt: number } | null = 
 let inFlightCapabilityCheck: Promise<boolean> | null = null;
 const CAPABILITY_CACHE_TTL_MS = 5 * 60 * 1000;
 
+async function getRealtimeAuthToken(): Promise<string | null> {
+  try {
+    const fb = await import('../services/firebase');
+    const current = fb.auth.currentUser;
+    if (!current || current.isAnonymous) return null;
+    return await current.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
 async function probeRealtimeBackend(forceRefresh = false): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -202,17 +213,28 @@ export function useRealtimeNotifications(
     };
   }, [userId, enabled, isRealFirestoreUser]);
 
-  // Initial REST sync + bounded WebSocket live subscription (only when enabled, silent fallback, bfcache-safe)
+  // Initial REST sync + bounded WebSocket live subscription (only when enabled & signed in, silent fallback, bfcache-safe)
   useEffect(() => {
-    if (!enabled || !userId || typeof window === 'undefined') return;
+    if (!enabled || !isRealFirestoreUser || !userId || typeof window === 'undefined') {
+      setWsConnected(false);
+      setConnectionState('silent_fallback');
+      return;
+    }
     let isUnmounted = false;
     isPageHiddenRef.current = false;
     retryCountRef.current = 0;
     hadOpenRef.current = false;
 
-    const connectWs = () => {
+    const connectWs = async () => {
       if (isUnmounted || isPageHiddenRef.current || typeof WebSocket === 'undefined') return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setWsConnected(false);
+        setConnectionState('silent_fallback');
+        return;
+      }
+
+      const token = await getRealtimeAuthToken();
+      if (!token || isUnmounted || isPageHiddenRef.current) {
         setWsConnected(false);
         setConnectionState('silent_fallback');
         return;
@@ -221,7 +243,9 @@ export function useRealtimeNotifications(
       try {
         setConnectionState(retryCountRef.current > 0 ? 'reconnecting' : 'idle');
         const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${wsProto}//${window.location.host}/ws/events?userId=${encodeURIComponent(userId)}`);
+        const ws = new WebSocket(
+          `${wsProto}//${window.location.host}/ws/events?userId=${encodeURIComponent(userId)}&token=${encodeURIComponent(token)}`
+        );
         wsRef.current = ws;
 
         ws.onopen = () => {
@@ -257,7 +281,9 @@ export function useRealtimeNotifications(
           const jitter = Math.floor(Math.random() * 700);
           const delay = Math.min(20000, baseDelay + jitter);
           retryCountRef.current += 1;
-          retryTimerRef.current = setTimeout(connectWs, delay);
+          retryTimerRef.current = setTimeout(() => {
+            void connectWs();
+          }, delay);
         };
 
         ws.onerror = () => {
@@ -280,9 +306,18 @@ export function useRealtimeNotifications(
         return;
       }
 
+      const token = await getRealtimeAuthToken();
+      if (!token || isUnmounted || isPageHiddenRef.current) {
+        setWsConnected(false);
+        setConnectionState('silent_fallback');
+        return;
+      }
+
       // Sync stored notifications silently
       try {
-        const res = await fetch(`/api/notifications/${encodeURIComponent(userId)}`);
+        const res = await fetch(`/api/notifications/${encodeURIComponent(userId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
         const ct = res.headers.get('content-type') || '';
         if (res.ok && ct.includes('application/json')) {
           const data = await res.json().catch(() => null);
@@ -292,10 +327,10 @@ export function useRealtimeNotifications(
         }
       } catch {}
 
-      connectWs();
+      void connectWs();
     };
 
-    initializeRealtime(false);
+    void initializeRealtime(false);
 
     const handleOnline = () => {
       if (isUnmounted || isPageHiddenRef.current) return;
@@ -356,7 +391,7 @@ export function useRealtimeNotifications(
         wsRef.current.close();
       }
     };
-  }, [userId, enabled, mergeNotification]);
+  }, [userId, enabled, isRealFirestoreUser, mergeNotification]);
 
   const requestPushPermission = async (): Promise<boolean> => {
     if (typeof window === 'undefined' || !('Notification' in window)) return false;
@@ -364,10 +399,14 @@ export function useRealtimeNotifications(
       const perm = await Notification.requestPermission();
       setPushPermission(perm);
       if (perm === 'granted') {
-        if (backendSupportedRef.current) {
+        const token = isRealFirestoreUser ? await getRealtimeAuthToken() : null;
+        if (backendSupportedRef.current && token) {
           await fetch('/api/notifications/subscribe', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
             body: JSON.stringify({
               userId,
               endpoint: `pendo-browser-push://${userId}/${Date.now()}`,
@@ -399,7 +438,8 @@ export function useRealtimeNotifications(
       targetId: params.targetId,
     };
 
-    if (!backendSupportedRef.current) {
+    const token = isRealFirestoreUser ? await getRealtimeAuthToken() : null;
+    if (!backendSupportedRef.current || !token) {
       mergeNotification(localNotification, false);
       return;
     }
@@ -407,7 +447,10 @@ export function useRealtimeNotifications(
     try {
       const res = await fetch('/api/notifications/trigger', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           userId,
           ...params,
@@ -448,11 +491,15 @@ export function useRealtimeNotifications(
         .catch(() => {});
     }
 
-    if (!backendSupportedRef.current) return;
+    const token = isRealFirestoreUser ? await getRealtimeAuthToken() : null;
+    if (!backendSupportedRef.current || !token) return;
     try {
       await fetch('/api/notifications/read', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ userId, notificationId }),
       });
     } catch {}

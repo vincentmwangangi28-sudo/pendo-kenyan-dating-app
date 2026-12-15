@@ -12,7 +12,19 @@ service cloud.firestore {
     }
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
-    function isSignedIn() { return request.auth != null; }
+    function isSignedIn() {
+      return request.auth != null &&
+        (!('firebase' in request.auth.token) ||
+         !('sign_in_provider' in request.auth.token.firebase) ||
+         request.auth.token.firebase.sign_in_provider != 'anonymous');
+    }
+    function isCounterDeltaValid(oldVal, newVal, minVal) {
+      return oldVal is number &&
+        newVal is number &&
+        newVal >= minVal &&
+        newVal >= oldVal - 1 &&
+        newVal <= oldVal + 1;
+    }
     function isVincentAdmin() {
       return isSignedIn() &&
         request.auth.token.email == 'vincentmwangangi28@gmail.com' &&
@@ -675,10 +687,14 @@ service cloud.firestore {
           (incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updaterId', 'updatedAt', 'unreadCounts', 'lastReadAt', 'isMatched'])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updaterId', 'updatedAt'])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['unreadCounts', 'lastReadAt'])) ||
-          (incoming().diff(existing()).affectedKeys().hasOnly(['participants']))
+          (existing().isGroup == true && incoming().diff(existing()).affectedKeys().hasOnly(['participants'])) ||
+          isVincentAdmin()
         );
 
-      allow delete: if isSignedIn() && isValidId(sessionId) && (request.auth.uid in existing().participants || isVincentAdmin());
+      allow delete: if isSignedIn() && isValidId(sessionId) && (
+        (existing().isGroup == true && request.auth.uid in existing().participants) ||
+        isVincentAdmin()
+      );
 
       match /messages/{messageId} {
         function isSessionMember() {
@@ -714,7 +730,10 @@ service cloud.firestore {
         isVincentAdmin() ||
         existing().ownerId == request.auth.uid ||
         request.auth.uid in existing().moderatorIds ||
-        incoming().diff(existing()).affectedKeys().hasOnly(['memberCount'])
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberCount']) &&
+          isCounterDeltaValid(existing().memberCount, incoming().memberCount, 0)
+        )
       );
       allow delete: if isSignedIn() && isValidId(circleId) && (existing().ownerId == request.auth.uid || isVincentAdmin());
 
@@ -757,7 +776,11 @@ service cloud.firestore {
           existing().authorId == request.auth.uid ||
           get(/databases/$(database)/documents/circles/$(circleId)).data.ownerId == request.auth.uid ||
           request.auth.uid in get(/databases/$(database)/documents/circles/$(circleId)).data.moderatorIds ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount'])
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount']) &&
+            isCounterDeltaValid(existing().likesCount, incoming().likesCount, 0) &&
+            isCounterDeltaValid(existing().commentsCount, incoming().commentsCount, 0)
+          )
         );
         allow delete: if isSignedIn() && isValidId(circleId) && isValidId(postId) && (
           existing().authorId == request.auth.uid ||
@@ -1199,7 +1222,8 @@ service cloud.firestore {
           postData.authorId == request.auth.uid ||
           postData.visibility == 'PUBLIC' ||
           (postData.visibility == 'CONNECTIONS' && 'allowedViewerIds' in postData && request.auth.uid in postData.allowedViewerIds) ||
-          (postData.visibility == 'COMMUNITY' && postData.circleId is string && postData.circleId.size() >= 1);
+          (postData.visibility == 'COMMUNITY' && postData.circleId is string && postData.circleId.size() >= 1 &&
+            exists(/databases/$(database)/documents/circles/$(postData.circleId)/members/$(request.auth.uid)));
       }
 
       allow get: if isSignedIn() && isValidId(postId) && (resource == null || canViewPostData(existing()));
@@ -1228,7 +1252,10 @@ service cloud.firestore {
         (
           canViewPostData(existing()) &&
           incoming().authorId == existing().authorId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'sharesCount'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'sharesCount']) &&
+          isCounterDeltaValid(existing().likesCount, incoming().likesCount, 0) &&
+          isCounterDeltaValid(existing().commentsCount, incoming().commentsCount, 0) &&
+          isCounterDeltaValid(existing().sharesCount, incoming().sharesCount, 0)
         )
       );
 
@@ -1267,7 +1294,8 @@ service cloud.firestore {
             ) ||
             (
               canViewPostData(get(/databases/$(database)/documents/posts/$(postId)).data) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['likesCount']) &&
+              isCounterDeltaValid(existing().likesCount, incoming().likesCount, 0)
             )
           );
         allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) && (
@@ -1320,7 +1348,9 @@ service cloud.firestore {
         (
           canViewStoryData(existing()) &&
           incoming().authorId == existing().authorId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['viewersCount', 'likesCount'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewersCount', 'likesCount']) &&
+          isCounterDeltaValid(existing().viewersCount, incoming().viewersCount, 0) &&
+          isCounterDeltaValid(existing().likesCount, incoming().likesCount, 0)
         )
       );
       allow delete: if isSignedIn() && isValidId(storyId) && (existing().authorId == request.auth.uid || isVincentAdmin());
@@ -1464,7 +1494,8 @@ service cloud.firestore {
           eventData.hostId == request.auth.uid ||
           eventData.visibility == 'PUBLIC' ||
           (eventData.visibility == 'CONNECTIONS' && 'allowedViewerIds' in eventData && request.auth.uid in eventData.allowedViewerIds) ||
-          (eventData.visibility == 'COMMUNITY' && eventData.circleId is string && eventData.circleId.size() >= 1);
+          (eventData.visibility == 'COMMUNITY' && eventData.circleId is string && eventData.circleId.size() >= 1 &&
+            exists(/databases/$(database)/documents/circles/$(eventData.circleId)/members/$(request.auth.uid)));
       }
 
       allow get: if isSignedIn() && isValidId(eventId) && (resource == null || canViewEventData(existing()));
@@ -1486,7 +1517,9 @@ service cloud.firestore {
         (
           canViewEventData(existing()) &&
           incoming().hostId == existing().hostId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['attendeeCount', 'interestedCount'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['attendeeCount', 'interestedCount']) &&
+          isCounterDeltaValid(existing().attendeeCount, incoming().attendeeCount, 0) &&
+          isCounterDeltaValid(existing().interestedCount, incoming().interestedCount, 0)
         )
       );
       allow delete: if isSignedIn() && isValidId(eventId) && (existing().hostId == request.auth.uid || isVincentAdmin());
@@ -1538,14 +1571,23 @@ service cloud.firestore {
     match /hashtags/{tag} {
       allow get: if isSignedIn() && isValidId(tag);
       allow list: if isSignedIn() && existing().postsCount >= 0;
-      allow create, update: if isSignedIn() && isValidId(tag) &&
+      allow create: if isSignedIn() && isValidId(tag) &&
         incoming().keys().hasAll(['tag', 'displayTag', 'postsCount', 'lastUsedAt']) &&
         incoming().keys().hasOnly(['tag', 'displayTag', 'postsCount', 'followersCount', 'lastUsedAt']) &&
         incoming().tag == tag &&
         incoming().tag.matches('^[a-z0-9_]+$') &&
         incoming().displayTag is string && incoming().displayTag.size() <= 50 &&
-        incoming().postsCount is number && incoming().postsCount >= 0 &&
+        incoming().postsCount is number && incoming().postsCount >= 0 && incoming().postsCount <= 1 &&
         incoming().lastUsedAt is number;
+      allow update: if isSignedIn() && isValidId(tag) &&
+        incoming().keys().hasAll(['tag', 'displayTag', 'postsCount', 'lastUsedAt']) &&
+        incoming().keys().hasOnly(['tag', 'displayTag', 'postsCount', 'followersCount', 'lastUsedAt']) &&
+        incoming().tag == existing().tag &&
+        incoming().displayTag is string && incoming().displayTag.size() <= 50 &&
+        incoming().lastUsedAt is number && (
+          isVincentAdmin() ||
+          isCounterDeltaValid(existing().postsCount, incoming().postsCount, 0)
+        );
       allow delete: if isVincentAdmin() && isValidId(tag);
     }
 

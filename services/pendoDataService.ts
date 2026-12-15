@@ -96,16 +96,17 @@ export async function fetchDiscoverableProfilesPage(params: {
   lastDoc: QueryDocumentSnapshot<DocumentData> | null;
   hasMore: boolean;
 }> {
-  if (!auth.currentUser || isFirestoreOffline()) {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) {
     return { profiles: [], lastDoc: null, hasMore: false };
   }
 
   const pageSize = params.pageSize ?? 12;
+  const fetchLimit = Math.min(40, Math.max(pageSize, pageSize * 3));
   const constraints: any[] = [where('isDiscoverable', '==', true)];
   if (params.filters?.city && params.filters.city !== 'All') {
     constraints.push(where('location', '==', params.filters.city));
   }
-  constraints.push(limit(pageSize));
+  constraints.push(limit(fetchLimit));
   if (params.cursor) {
     constraints.push(startAfter(params.cursor));
   }
@@ -187,11 +188,12 @@ export async function fetchDiscoverableProfilesPage(params: {
       return (b.trustScore || 0) - (a.trustScore || 0);
     });
 
+    const pagedProfiles = profiles.slice(0, pageSize);
     const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
     return {
-      profiles,
+      profiles: pagedProfiles,
       lastDoc,
-      hasMore: snap.docs.length === pageSize,
+      hasMore: snap.docs.length === fetchLimit || profiles.length > pageSize,
     };
   } catch {
     return { profiles: [], lastDoc: null, hasMore: false };
@@ -401,6 +403,9 @@ export async function unmatchUserInFirestore(currentUid: string, partnerUid: str
   }).catch(() => {});
 }
 
+const partnerProfileCache = new Map<string, { name: string; photoUrl: string; cachedAt: number }>();
+const PARTNER_CACHE_TTL_MS = 5 * 60 * 1000;
+
 export function subscribeToUserChatSessions(
   uid: string,
   onSessions: (sessions: ChatSession[]) => void
@@ -419,30 +424,56 @@ export function subscribeToUserChatSessions(
   return onSnapshot(
     q,
     async (snap) => {
-      const sessions: ChatSession[] = [];
-      for (const d of snap.docs) {
-        const data = d.data() as any;
+      const now = Date.now();
+      const rawSessions = snap.docs.map((d) => ({ id: d.id, data: d.data() as any }));
+      const partnerUidsToFetch = Array.from(
+        new Set(
+          rawSessions
+            .filter((item) => !item.data.isGroup && Array.isArray(item.data.participants) && item.data.participants.length === 2)
+            .map((item) => (item.data.participants as string[]).find((p) => p !== uid))
+            .filter((pid): pid is string => {
+              if (!pid) return false;
+              const cached = partnerProfileCache.get(pid);
+              return !cached || now - cached.cachedAt >= PARTNER_CACHE_TTL_MS;
+            })
+        )
+      );
+
+      if (partnerUidsToFetch.length > 0) {
+        await Promise.all(
+          partnerUidsToFetch.map(async (partnerUid) => {
+            try {
+              const partnerDoc = await getDoc(doc(db, 'users', partnerUid));
+              if (partnerDoc.exists()) {
+                const partnerData = partnerDoc.data() as UserProfile;
+                partnerProfileCache.set(partnerUid, {
+                  name: partnerData.name || 'Pendo Chat',
+                  photoUrl: partnerData.photoUrl || '',
+                  cachedAt: Date.now(),
+                });
+              }
+            } catch {}
+          })
+        );
+      }
+
+      const sessions: ChatSession[] = rawSessions.map(({ id, data }) => {
         const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
         let displayName = data.matchName || 'Pendo Chat';
         let displayPhoto = data.matchPhoto || '';
 
         if (!data.isGroup && participants.length === 2) {
           const partnerUid = participants.find((p) => p !== uid);
-          if (partnerUid) {
-            try {
-              const partnerDoc = await getDoc(doc(db, 'users', partnerUid));
-              if (partnerDoc.exists()) {
-                const partnerData = partnerDoc.data() as UserProfile;
-                displayName = partnerData.name || displayName;
-                displayPhoto = partnerData.photoUrl || displayPhoto;
-              }
-            } catch {}
+          const cached = partnerUid ? partnerProfileCache.get(partnerUid) : undefined;
+          if (cached) {
+            displayName = cached.name || displayName;
+            displayPhoto = cached.photoUrl || displayPhoto;
           }
         }
 
         const unreadCounts = (data.unreadCounts || {}) as Record<string, number>;
-        sessions.push({
-          matchId: d.id,
+        return {
+          matchId: id,
           participants,
           isGroup: Boolean(data.isGroup),
           isVenue: Boolean(data.isVenue),
@@ -455,8 +486,8 @@ export function subscribeToUserChatSessions(
           lastReadAt: data.lastReadAt || {},
           updatedAt: toMillis(data.updatedAt),
           messages: [],
-        });
-      }
+        };
+      });
       sessions.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
       onSessions(sessions);
     },
@@ -650,6 +681,21 @@ export async function markChatSessionReadInFirestore(sessionId: string, myUid: s
     });
     await Promise.all(updates);
   } catch {}
+}
+
+export async function updateChatMessageReactionInFirestore(
+  sessionId: string,
+  messageId: string,
+  reactions: Record<string, number>
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) return;
+  try {
+    await updateDoc(doc(db, 'chatSessions', sessionId, 'messages', messageId), {
+      reactions,
+    });
+  } catch (e) {
+    console.warn('Could not persist message reaction:', e);
+  }
 }
 
 // --- Community Circles ---
@@ -1337,13 +1383,14 @@ export async function fetchAdminControlCenterData(): Promise<{
     };
   }
 
-  const [usersSnap, verifSnap, circlesSnap, auditSnap, errSnap, matchCountSnap] = await Promise.all([
+  const [usersSnap, verifSnap, circlesSnap, auditSnap, errSnap, matchCountSnap, userCountSnap] = await Promise.all([
     getDocs(query(collection(db, 'users'), limit(100))).catch(() => null),
     getDocs(query(collection(db, 'verificationRequests'), orderBy('submittedAt', 'desc'), limit(60))).catch(() => null),
     getDocs(query(collection(db, 'circles'), limit(50))).catch(() => null),
     getDocs(query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
     getDocs(query(collection(db, 'systemErrors'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
     getCountFromServer(collection(db, 'matches')).catch(() => null),
+    getCountFromServer(collection(db, 'users')).catch(() => null),
   ]);
 
   const users: (UserProfile & { uid: string })[] = [];
@@ -1380,7 +1427,7 @@ export async function fetchAdminControlCenterData(): Promise<{
     auditLogs,
     systemErrors,
     counts: {
-      totalUsers: users.length,
+      totalUsers: userCountSnap?.data().count ?? users.length,
       verifiedUsers,
       suspendedUsers,
       activeMatches: matchCountSnap?.data().count || 0,

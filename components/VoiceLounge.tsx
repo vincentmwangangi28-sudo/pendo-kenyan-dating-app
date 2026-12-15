@@ -55,6 +55,7 @@ interface VoiceRoom {
   createdAt: number;
   expiresAt: number;
   participants: Participant[];
+  isSamplePreview?: boolean;
 }
 
 const DEFAULT_CURATED_ROOMS: VoiceRoom[] = [
@@ -65,6 +66,7 @@ const DEFAULT_CURATED_ROOMS: VoiceRoom[] = [
     creatorName: 'Auntie Shosh (Host)',
     createdAt: Date.now() - 1000 * 60 * 30,
     expiresAt: Date.now() + 1000 * 60 * 60 * 3,
+    isSamplePreview: true,
     participants: [
       { userId: 'u_wanjiku', name: 'Wanjiku', isMuted: false, isSpeaking: true, joinedAt: Date.now() - 120000 },
       { userId: 'u_brian', name: 'Brian (Westlands)', isMuted: true, isSpeaking: false, joinedAt: Date.now() - 90000 }
@@ -77,6 +79,7 @@ const DEFAULT_CURATED_ROOMS: VoiceRoom[] = [
     creatorName: 'Zainab (Nyali)',
     createdAt: Date.now() - 1000 * 60 * 15,
     expiresAt: Date.now() + 1000 * 60 * 60 * 2,
+    isSamplePreview: true,
     participants: [
       { userId: 'u_zainab', name: 'Zainab', isMuted: false, isSpeaking: false, joinedAt: Date.now() - 60000 }
     ]
@@ -88,6 +91,7 @@ const DEFAULT_CURATED_ROOMS: VoiceRoom[] = [
     creatorName: 'Achieng (Milimani)',
     createdAt: Date.now() - 1000 * 60 * 45,
     expiresAt: Date.now() + 1000 * 60 * 60 * 2,
+    isSamplePreview: true,
     participants: [
       { userId: 'u_achieng', name: 'Achieng', isMuted: false, isSpeaking: false, joinedAt: Date.now() - 180000 }
     ]
@@ -921,10 +925,16 @@ export const VoiceLounge: React.FC<VoiceLoungeProps> = ({
                   >
                     <div className="space-y-1.5">
                       {/* Badge */}
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-extrabold text-[8px] uppercase tracking-wider">
-                        <span className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse" />
-                        Live Call
-                      </span>
+                      {room.isSamplePreview ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-extrabold text-[8px] uppercase tracking-wider">
+                          Sample Preview · Local Audio
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-extrabold text-[8px] uppercase tracking-wider">
+                          <span className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse" />
+                          Active Lounge
+                        </span>
+                      )}
 
                       <h3 className="text-xs font-black text-slate-800 leading-snug group-hover:text-indigo-600 transition-colors">
                         {room.name}
