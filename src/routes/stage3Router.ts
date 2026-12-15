@@ -16,6 +16,7 @@ import {
   ALL_SCHEDULED_JOBS,
   buildAnalyticsCsv,
   dispatchTrackedNotification,
+  getBackupManifestReport,
   getDetailedSystemHealth,
   getServerAnalyticsSummary,
   listJobExecutions,
@@ -23,7 +24,12 @@ import {
   retryFailedNotificationDeliveries,
   runScheduledJob,
 } from '../lib/stage3JobsService.ts';
-import type { JobName, NotificationDeliveryRecord, ProfileAssistMode } from '../../types.ts';
+import type {
+  AnalyticsDateRange,
+  JobName,
+  NotificationDeliveryRecord,
+  ProfileAssistMode,
+} from '../../types.ts';
 
 const VALID_ASSIST_MODES = new Set<ProfileAssistMode>([
   'ENHANCE_BIO',
@@ -216,6 +222,19 @@ export function createStage3Router(): express.Router {
     });
   });
 
+  router.post('/api/cron/expired-stories', verifyCronSecretOrAdmin, async (_req, res) => {
+    const execution = await runScheduledJob('EPHEMERAL_VOICE_ROOM_CLEANUP', {
+      trigger: 'SCHEDULED_CRON',
+      force: true,
+    });
+    return res.json({
+      success: execution.status !== 'FAILED',
+      cleanupType: 'EXPIRED_STORIES_AND_EPHEMERAL_ROOMS',
+      ttlHours: 24,
+      execution,
+    });
+  });
+
   router.post('/api/cron/:jobName', verifyCronSecretOrAdmin, async (req, res) => {
     const jobName = String(req.params.jobName || '').toUpperCase() as JobName;
     if (!VALID_JOB_NAMES.has(jobName)) {
@@ -235,14 +254,26 @@ export function createStage3Router(): express.Router {
   router.get('/api/analytics/summary', requireVincentAdmin, async (req: AuthRequest, res) => {
     const periodRaw = String(req.query.period || 'DAILY').toUpperCase();
     const period = periodRaw === 'WEEKLY' || periodRaw === 'MONTHLY' ? periodRaw : 'DAILY';
-    const report = await getServerAnalyticsSummary(period);
+    const rangeRaw = String(req.query.dateRange || '').toLowerCase();
+    const dateRange: AnalyticsDateRange | undefined =
+      rangeRaw === '7d' || rangeRaw === '30d' || rangeRaw === '90d' ? rangeRaw : undefined;
+    const country = typeof req.query.country === 'string' && req.query.country.trim()
+      ? req.query.country.trim().slice(0, 64)
+      : 'ALL';
+    const report = await getServerAnalyticsSummary(period, dateRange, country);
     return res.json(report);
   });
 
   router.get('/api/analytics/export.csv', requireVincentAdmin, async (req: AuthRequest, res) => {
     const periodRaw = String(req.query.period || 'MONTHLY').toUpperCase();
     const period = periodRaw === 'DAILY' || periodRaw === 'WEEKLY' ? periodRaw : 'MONTHLY';
-    const report = await getServerAnalyticsSummary(period);
+    const rangeRaw = String(req.query.dateRange || '').toLowerCase();
+    const dateRange: AnalyticsDateRange | undefined =
+      rangeRaw === '7d' || rangeRaw === '30d' || rangeRaw === '90d' ? rangeRaw : undefined;
+    const country = typeof req.query.country === 'string' && req.query.country.trim()
+      ? req.query.country.trim().slice(0, 64)
+      : 'ALL';
+    const report = await getServerAnalyticsSummary(period, dateRange, country);
     const csv = buildAnalyticsCsv(report);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="pendo-analytics-${report.latest.dateKey}.csv"`);
@@ -252,6 +283,11 @@ export function createStage3Router(): express.Router {
   router.get('/api/health/detailed', requireVincentAdmin, async (_req: AuthRequest, res) => {
     const report = await getDetailedSystemHealth();
     return res.json(report);
+  });
+
+  router.get('/api/admin/backup-manifest', requireVincentAdmin, (_req: AuthRequest, res) => {
+    const manifest = getBackupManifestReport();
+    return res.json(manifest);
   });
 
   return router;

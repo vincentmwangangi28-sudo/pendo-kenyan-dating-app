@@ -21,13 +21,23 @@ import {
   LogOut,
   Search,
   TrendingUp,
+  Megaphone,
+  Image as ImageIcon,
+  Flag,
+  UserCheck,
+  ShieldAlert,
 } from 'lucide-react';
 import {
+  CircleAnnouncement,
   CircleComment,
   CircleCommunity,
+  CircleJoinRequest,
   CircleMembership,
+  CirclePhoto,
   CirclePost,
   CommunityFeedFilter,
+  ReportReason,
+  SocialEvent,
   UserProfile,
   VibeMeetupEvent,
 } from '../types';
@@ -49,6 +59,21 @@ import {
   removeCircleMemberInFirestore,
   toggleCirclePostLikeInFirestore,
 } from '../services/pendoDataService';
+import {
+  addCirclePhoto,
+  createCircleAnnouncement,
+  deleteCirclePhoto,
+  fetchEventsPage,
+  listCircleAnnouncements,
+  listCircleJoinRequests,
+  listCirclePhotos,
+  requestToJoinCircle,
+  reviewCircleJoinRequest,
+  submitSocialReport,
+  updateCircleMemberRole,
+} from '../services/socialService';
+import { processPhotoUploadWithThumbnail } from '../services/mediaUtils';
+import { uploadSocialMediaToStorage } from '../services/firebase';
 import { SafeAvatar } from './ui/SafeAvatar';
 import { useToast } from './ui/ToastProvider';
 import { rankCommunitiesWithExplanations } from '../src/lib/smartRecommendations';
@@ -66,6 +91,7 @@ interface VibeCirclesHubProps {
   onOpenVerification: () => void;
   onOpenSafetyCheckin: (venueName: string) => void;
   onOpenCreateCircle?: () => void;
+  onOpenEvents?: () => void;
   onCircleMembershipChanged?: (circleId: string, joined: boolean) => void;
 }
 
@@ -81,6 +107,7 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
   onOpenVerification,
   onOpenSafetyCheckin,
   onOpenCreateCircle,
+  onOpenEvents,
   onCircleMembershipChanged,
 }) => {
   const toast = useToast();
@@ -92,9 +119,22 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
 
   // Community Circle Feed & Members Modal State
   const [activeCircle, setActiveCircle] = useState<CircleCommunity | null>(null);
-  const [circleFeedTab, setCircleFeedTab] = useState<'POSTS' | 'MEMBERS'>('POSTS');
+  const [circleFeedTab, setCircleFeedTab] = useState<
+    'POSTS' | 'ANNOUNCEMENTS' | 'EVENTS' | 'PHOTOS' | 'MEMBERS' | 'GUIDELINES'
+  >('POSTS');
   const [posts, setPosts] = useState<CirclePost[]>([]);
   const [members, setMembers] = useState<CircleMembership[]>([]);
+  const [announcements, setAnnouncements] = useState<CircleAnnouncement[]>([]);
+  const [circleEvents, setCircleEvents] = useState<SocialEvent[]>([]);
+  const [circlePhotos, setCirclePhotos] = useState<CirclePhoto[]>([]);
+  const [joinRequests, setJoinRequests] = useState<CircleJoinRequest[]>([]);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+  const [uploadingCirclePhoto, setUploadingCirclePhoto] = useState(false);
+  const [circleReportReason, setCircleReportReason] = useState<ReportReason>('SPAM');
+  const [circleReportDetails, setCircleReportDetails] = useState('');
+  const [joinRequestNote, setJoinRequestNote] = useState('');
+  const [joinRequestSent, setJoinRequestSent] = useState(false);
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [newPostText, setNewPostText] = useState('');
   const [isPosting, setIsPosting] = useState(false);
@@ -122,6 +162,15 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
   const userId = userProfile.uid || 'guest_user';
   const trustScore = userProfile.trustScore || calculateTrustScore(userProfile).total;
   const userAge = userProfile.age || 18;
+
+  useEffect(() => {
+    if (!activeCircle) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveCircle(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeCircle]);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,17 +201,33 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
   const openCircleDiscussion = async (circle: CircleCommunity) => {
     setActiveCircle(circle);
     setCircleFeedTab('POSTS');
+    setJoinRequestSent(false);
     setLoadingFeed(true);
     try {
-      const [loadedPosts, loadedMembers] = await Promise.all([
-        listCirclePostsFromFirestore(circle.id),
-        listCircleMembersFromFirestore(circle.id),
-      ]);
+      const [loadedPosts, loadedMembers, loadedAnn, loadedEvents, loadedPhotos, loadedReqs] =
+        await Promise.all([
+          listCirclePostsFromFirestore(circle.id),
+          listCircleMembersFromFirestore(circle.id),
+          listCircleAnnouncements(circle.id),
+          fetchEventsPage({ circleId: circle.id, currentUid: userId }),
+          listCirclePhotos(circle.id),
+          circle.ownerId === userId || circle.moderatorIds?.includes(userId)
+            ? listCircleJoinRequests(circle.id)
+            : Promise.resolve([]),
+        ]);
       setPosts(loadedPosts);
       setMembers(loadedMembers);
+      setAnnouncements(loadedAnn);
+      setCircleEvents(loadedEvents);
+      setCirclePhotos(loadedPhotos);
+      setJoinRequests(loadedReqs);
     } catch {
       setPosts([]);
       setMembers([]);
+      setAnnouncements([]);
+      setCircleEvents([]);
+      setCirclePhotos([]);
+      setJoinRequests([]);
     } finally {
       setLoadingFeed(false);
     }
@@ -902,32 +967,274 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 p-2 bg-slate-100">
-              <button
-                type="button"
-                onClick={() => setCircleFeedTab('POSTS')}
-                className={`min-h-[38px] rounded-lg text-xs font-bold cursor-pointer ${
-                  circleFeedTab === 'POSTS' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                }`}
-              >
-                Posts ({posts.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setCircleFeedTab('MEMBERS')}
-                className={`min-h-[38px] rounded-lg text-xs font-bold cursor-pointer ${
-                  circleFeedTab === 'MEMBERS' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                }`}
-              >
-                Members ({members.length})
-              </button>
+            <div className="flex overflow-x-auto gap-1.5 p-2 bg-slate-100 no-scrollbar" role="tablist" aria-label="Circle sections">
+              {(
+                [
+                  { id: 'POSTS', label: `Posts (${posts.length})` },
+                  { id: 'ANNOUNCEMENTS', label: `Notices (${announcements.length})` },
+                  { id: 'EVENTS', label: `Events (${circleEvents.length})` },
+                  { id: 'PHOTOS', label: `Gallery (${circlePhotos.length})` },
+                  { id: 'MEMBERS', label: `Members (${members.length})` },
+                  { id: 'GUIDELINES', label: 'Rules & Safety' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={circleFeedTab === tab.id}
+                  onClick={() => setCircleFeedTab(tab.id)}
+                  className={`min-h-[38px] px-3 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                    circleFeedTab === tab.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {loadingFeed ? (
                 <div className="py-12 flex items-center justify-center text-slate-500 gap-2">
                   <Loader2 size={20} className="animate-spin text-rose-600" />
-                  <span className="text-xs font-semibold">Loading circle feed...</span>
+                  <span className="text-xs font-semibold">Loading circle hub...</span>
+                </div>
+              ) : circleFeedTab === 'ANNOUNCEMENTS' ? (
+                <div className="space-y-3">
+                  {(activeCircle.ownerId === userId || activeCircle.moderatorIds?.includes(userId)) && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!annTitle.trim() || !annBody.trim()) return;
+                        const created = await createCircleAnnouncement({
+                          circleId: activeCircle.id,
+                          authorId: userId,
+                          authorName: userProfile.name || 'Moderator',
+                          title: annTitle,
+                          body: annBody,
+                          pinned: true,
+                        });
+                        setAnnouncements((prev) => [created, ...prev]);
+                        setAnnTitle('');
+                        setAnnBody('');
+                        toast.success('Announcement published.');
+                      }}
+                      className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3 space-y-2"
+                    >
+                      <p className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                        <Megaphone size={14} aria-hidden="true" /> Post Moderator Announcement
+                      </p>
+                      <input
+                        type="text"
+                        value={annTitle}
+                        onChange={(e) => setAnnTitle(e.target.value)}
+                        placeholder="Announcement title"
+                        className="w-full min-h-[38px] px-3 rounded-xl border border-amber-200 bg-white text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        value={annBody}
+                        onChange={(e) => setAnnBody(e.target.value)}
+                        placeholder="Share important circle news or guidelines..."
+                        className="w-full p-2.5 rounded-xl border border-amber-200 bg-white text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!annTitle.trim() || !annBody.trim()}
+                        className="min-h-[36px] px-4 rounded-xl bg-amber-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                      >
+                        Publish Notice
+                      </button>
+                    </form>
+                  )}
+
+                  {announcements.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-8">No announcements in {activeCircle.name} yet.</p>
+                  ) : (
+                    announcements.map((ann) => (
+                      <div key={ann.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="text-xs font-extrabold text-slate-900">{ann.title}</h4>
+                          <span className="text-[10px] text-slate-500">{new Date(ann.createdAt).toLocaleDateString()}</span>
+                        </div>
+                        <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">{ann.body}</p>
+                        <p className="text-[10px] font-semibold text-slate-500">By {ann.authorName}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : circleFeedTab === 'EVENTS' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-700">Upcoming Events in {activeCircle.name}</p>
+                    {onOpenEvents && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCircle(null);
+                          onOpenEvents();
+                        }}
+                        className="min-h-[36px] px-3 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Open Events Hub
+                      </button>
+                    )}
+                  </div>
+                  {circleEvents.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-8">No upcoming circle events scheduled yet.</p>
+                  ) : (
+                    circleEvents.map((ev) => (
+                      <div key={ev.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-1.5">
+                        <h4 className="text-xs font-extrabold text-slate-900">{ev.title}</h4>
+                        <p className="text-[11px] text-slate-600">{ev.description}</p>
+                        <p className="text-[11px] font-semibold text-slate-700">
+                          {ev.city}, {ev.country} · {new Date(ev.startsAt).toLocaleString()} · {ev.attendeeCount} going
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : circleFeedTab === 'PHOTOS' ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-700">Community Photo Gallery</p>
+                    {!isGuestUser && joinedCircleIds.includes(activeCircle.id) && (
+                      <label className="min-h-[38px] px-3 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                        {uploadingCirclePhoto ? <Loader2 size={14} className="animate-spin" /> : <ImageIcon size={14} />}
+                        <span>{uploadingCirclePhoto ? 'Uploading...' : 'Add Photo'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="hidden"
+                          disabled={uploadingCirclePhoto}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setUploadingCirclePhoto(true);
+                            try {
+                              const processed = await processPhotoUploadWithThumbnail(file);
+                              const uploaded = await uploadSocialMediaToStorage(
+                                processed.mainBlob,
+                                userId,
+                                'circles',
+                                file.name
+                              );
+                              const added = await addCirclePhoto({
+                                circleId: activeCircle.id,
+                                authorId: userId,
+                                authorName: userProfile.name || 'Member',
+                                url: uploaded.downloadUrl,
+                                storagePath: uploaded.storagePath,
+                              });
+                              setCirclePhotos((prev) => [added, ...prev]);
+                              toast.success('Photo added to circle gallery.');
+                            } catch (err: any) {
+                              toast.error(err?.message || 'Could not upload community photo.');
+                            } finally {
+                              setUploadingCirclePhoto(false);
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  {circlePhotos.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-8">No community photos shared yet.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {circlePhotos.map((cp) => {
+                        const canDeletePhoto =
+                          cp.authorId === userId ||
+                          activeCircle.ownerId === userId ||
+                          activeCircle.moderatorIds?.includes(userId);
+                        return (
+                          <div key={cp.id} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                            <img src={cp.url} alt={cp.caption || `Shared by ${cp.authorName}`} loading="lazy" className="w-full h-full object-cover" />
+                            {canDeletePhoto && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deleteCirclePhoto(activeCircle.id, cp);
+                                  setCirclePhotos((prev) => prev.filter((item) => item.id !== cp.id));
+                                  toast.info('Photo removed.');
+                                }}
+                                aria-label="Delete community photo"
+                                className="absolute top-1.5 right-1.5 p-1.5 rounded-full bg-black/65 text-white hover:bg-rose-600 cursor-pointer"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : circleFeedTab === 'GUIDELINES' ? (
+                <div className="space-y-4">
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2">
+                    <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <ShieldAlert size={14} className="text-rose-600" aria-hidden="true" />
+                      Community Guidelines
+                    </h4>
+                    <ul className="text-xs text-slate-700 space-y-1.5 list-disc pl-4">
+                      <li>Verified 18+ adults only. Treat all members with respect and consent.</li>
+                      <li>No solicitation, commercial promotion, hate speech, or harassment.</li>
+                      <li>Never share private phone numbers, home addresses, or other members&apos; photos.</li>
+                    </ul>
+                  </div>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (isGuestUser) {
+                        toast.info('Sign in to report a community issue.');
+                        return;
+                      }
+                      await submitSocialReport({
+                        reporterId: userId,
+                        reporterName: userProfile.name || 'Member',
+                        targetType: 'COMMUNITY',
+                        targetId: activeCircle.id,
+                        targetOwnerId: activeCircle.ownerId,
+                        targetExcerpt: activeCircle.name,
+                        reason: circleReportReason,
+                        details: circleReportDetails,
+                      });
+                      setCircleReportDetails('');
+                      toast.success('Community report submitted to moderators.');
+                    }}
+                    className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5"
+                  >
+                    <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <Flag size={14} className="text-rose-600" aria-hidden="true" />
+                      Report Community Issue
+                    </h4>
+                    <select
+                      value={circleReportReason}
+                      onChange={(e) => setCircleReportReason(e.target.value as ReportReason)}
+                      className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                    >
+                      <option value="SPAM">Spam or Solicitation</option>
+                      <option value="HARASSMENT">Harassment or Bullying</option>
+                      <option value="INAPPROPRIATE">Inappropriate Content</option>
+                      <option value="SCAM">Scam / Suspicious Behavior</option>
+                      <option value="SAFETY">Safety Concern</option>
+                    </select>
+                    <textarea
+                      rows={2}
+                      value={circleReportDetails}
+                      onChange={(e) => setCircleReportDetails(e.target.value)}
+                      placeholder="Describe the issue for Pendo safety moderators..."
+                      className="w-full p-2.5 rounded-xl border border-slate-200 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[40px] px-4 rounded-xl bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Submit Report
+                    </button>
+                  </form>
                 </div>
               ) : circleFeedTab === 'POSTS' ? (
                 <>
@@ -1055,7 +1362,95 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
                   )}
                 </>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-4">
+                  {/* Pending Join Requests for Owner / Moderators */}
+                  {(activeCircle.ownerId === userId || activeCircle.moderatorIds?.includes(userId)) &&
+                    joinRequests.length > 0 && (
+                      <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-3 space-y-2">
+                        <p className="text-xs font-extrabold text-indigo-950">
+                          Pending Join Requests ({joinRequests.length})
+                        </p>
+                        {joinRequests.map((req) => (
+                          <div key={req.id} className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border border-indigo-100">
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">{req.userName}</p>
+                              {req.note && <p className="text-[11px] text-slate-600 truncate">{req.note}</p>}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await reviewCircleJoinRequest({ request: req, reviewerId: userId, approve: true });
+                                  setJoinRequests((prev) => prev.filter((r) => r.id !== req.id));
+                                  setMembers((prev) => [
+                                    ...prev,
+                                    {
+                                      circleId: req.circleId,
+                                      userId: req.userId,
+                                      userName: req.userName,
+                                      userPhoto: req.userPhoto,
+                                      role: 'MEMBER',
+                                      joinedAt: Date.now(),
+                                    },
+                                  ]);
+                                  toast.success(`Approved ${req.userName}.`);
+                                }}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await reviewCircleJoinRequest({ request: req, reviewerId: userId, approve: false });
+                                  setJoinRequests((prev) => prev.filter((r) => r.id !== req.id));
+                                  toast.info('Request declined.');
+                                }}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer"
+                              >
+                                Decline
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                  {/* Request to Join (optional approval workflow for non-members) */}
+                  {!isGuestUser && !joinedCircleIds.includes(activeCircle.id) && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
+                      <p className="text-xs font-bold text-slate-800">Send an optional introduction note to circle hosts</p>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={joinRequestNote}
+                          onChange={(e) => setJoinRequestNote(e.target.value)}
+                          placeholder="Why I'd love to join..."
+                          className="flex-1 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={joinRequestSent}
+                          onClick={async () => {
+                            await requestToJoinCircle({
+                              circle: activeCircle,
+                              userId,
+                              userName: userProfile.name || 'Member',
+                              userPhoto: userProfile.photoUrl || '',
+                              note: joinRequestNote,
+                            });
+                            setJoinRequestSent(true);
+                            setJoinRequestNote('');
+                            toast.success('Join request sent to circle hosts!');
+                          }}
+                          className="min-h-[38px] px-3 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                        >
+                          {joinRequestSent ? 'Requested' : 'Request Join'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {members.length === 0 ? (
                     <p className="text-xs text-slate-500 text-center py-6">
                       No members recorded yet. Join to become the first active member!
@@ -1065,6 +1460,7 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
                       const canModerate =
                         (activeCircle.ownerId === userId || activeCircle.moderatorIds?.includes(userId)) &&
                         m.userId !== userId;
+                      const isOwner = activeCircle.ownerId === userId;
                       return (
                         <div
                           key={m.userId}
@@ -1078,13 +1474,37 @@ export const VibeCirclesHub: React.FC<VibeCirclesHubProps> = ({
                             </div>
                           </div>
                           {canModerate && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveMember(m)}
-                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                            >
-                              <UserMinus size={12} /> Remove
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isOwner && m.role !== 'OWNER' && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const nextRole = m.role === 'MODERATOR' ? 'MEMBER' : 'MODERATOR';
+                                    await updateCircleMemberRole({
+                                      circleId: activeCircle.id,
+                                      targetUserId: m.userId,
+                                      role: nextRole,
+                                    });
+                                    setMembers((prev) =>
+                                      prev.map((item) =>
+                                        item.userId === m.userId ? { ...item, role: nextRole } : item
+                                      )
+                                    );
+                                    toast.info(`${m.userName} is now ${nextRole}.`);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <UserCheck size={12} /> {m.role === 'MODERATOR' ? 'Demote' : 'Make Mod'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMember(m)}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <UserMinus size={12} /> Remove
+                              </button>
+                            </div>
                           )}
                         </div>
                       );

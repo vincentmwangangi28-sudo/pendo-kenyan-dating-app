@@ -131,9 +131,22 @@ export function useRealtimeNotifications(
           return AppView.CHAT_LIST;
         case 'CIRCLE':
         case 'MEETUP':
+        case 'COMMUNITY_UPDATE':
           return AppView.VIBES;
         case 'LIKE':
           return AppView.DISCOVERY;
+        case 'EVENT':
+          return AppView.EVENTS;
+        case 'FOLLOW':
+        case 'CONNECTION_REQUEST':
+        case 'CONNECTION_ACCEPTED':
+          return AppView.PUBLIC_PROFILE;
+        case 'POST_LIKE':
+        case 'POST_COMMENT':
+        case 'MENTION':
+        case 'TAG':
+        case 'STORY':
+          return AppView.FEED;
         default:
           return AppView.DASHBOARD;
       }

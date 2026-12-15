@@ -156,28 +156,40 @@ export function scoreAndRankProfiles(
       });
     }
 
-    // 3. Location proximity / same city
+    // 3. Location proximity / same city or same country
     const candCity = normalizeToken(profile.location);
+    const candCountry = normalizeToken(profile.country);
+    const viewerCountry = normalizeToken(viewer.country);
     const sameCity = Boolean(viewerCity && candCity && viewerCity === candCity);
+    const sameCountry = Boolean(viewerCountry && candCountry && viewerCountry === candCountry);
     const nearBy = typeof profile.distance === 'number' && profile.distance <= 35;
-    const locRatio = sameCity ? 1 : nearBy ? 0.75 : 0.25;
+    const locRatio = sameCity ? 1 : nearBy ? 0.75 : sameCountry ? 0.55 : 0.25;
     const locPoints = Math.round(((weights.location / totalWeight) * 100) * locRatio);
-    if (sameCity || nearBy) {
+    if (sameCity || nearBy || sameCountry) {
       factors.push({
         key: 'location',
-        label: sameCity ? `In ${profile.location}` : `${profile.distance} km away`,
+        label: sameCity
+          ? `In ${profile.location}`
+          : nearBy
+          ? `${profile.distance} km away`
+          : `In ${profile.country}`,
         points: locPoints,
       });
     }
 
-    // 4. Connection preference alignment
+    // 4. Connection preference & intent alignment
     const alignedPref = doesLookingForAlign(viewer.lookingFor, profile.gender);
-    const prefRatio = alignedPref ? 1 : 0.1;
+    const viewerIntent = normalizeToken(viewer.connectionIntent);
+    const candIntent = normalizeToken(profile.connectionIntent);
+    const sameIntent = Boolean(viewerIntent && candIntent && viewerIntent === candIntent);
+    const prefRatio = alignedPref ? (sameIntent ? 1 : 0.85) : 0.1;
     const prefPoints = Math.round(((weights.lookingFor / totalWeight) * 100) * prefRatio);
-    if (alignedPref && viewer.lookingFor) {
+    if ((alignedPref && viewer.lookingFor) || sameIntent) {
       factors.push({
         key: 'lookingFor',
-        label: `Matches ${viewer.lookingFor} preference`,
+        label: sameIntent
+          ? `Shared intent: ${profile.connectionIntent}`
+          : `Matches ${viewer.lookingFor} preference`,
         points: prefPoints,
       });
     }

@@ -3,6 +3,11 @@ Allow: /
 Allow: /assets/
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
+Disallow: /offline.html
 
 User-agent: Googlebot-Image
 Allow: /
@@ -11,6 +16,10 @@ User-agent: Googlebot-Mobile
 Allow: /
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
 
 User-agent: Google-InspectionTool
 Allow: /
@@ -33,6 +42,10 @@ Allow: /
 Allow: /assets/
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
 
 User-agent: OAI-SearchBot
 Allow: /
@@ -86,6 +99,11 @@ Allow: /
 Allow: /assets/
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
+Disallow: /offline.html
 
 Sitemap: https://www.pendo.website/sitemap_index.xml
 Sitemap: https://www.pendo.website/sitemap.xml

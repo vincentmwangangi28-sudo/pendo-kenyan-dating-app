@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, FileText, LifeBuoy, Loader2, Lock, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle2, FileText, LifeBuoy, Loader2, Lock, ShieldCheck, Users, X } from 'lucide-react';
 import { SupportTicket } from '../types';
 import { useToast } from './ui/ToastProvider';
 
-export type LegalTab = 'PRIVACY' | 'TERMS' | 'SAFETY' | 'SUPPORT';
+export type LegalTab = 'PRIVACY' | 'TERMS' | 'SAFETY' | 'GUIDELINES' | 'SUPPORT';
 
 interface LegalSupportModalProps {
   open: boolean;
@@ -125,6 +125,7 @@ export const LegalSupportModal: React.FC<LegalSupportModalProps> = ({
             { id: 'PRIVACY', label: 'Privacy Policy', icon: <Lock size={14} aria-hidden="true" /> },
             { id: 'TERMS', label: 'Terms & 18+', icon: <FileText size={14} aria-hidden="true" /> },
             { id: 'SAFETY', label: 'Safety Center', icon: <ShieldCheck size={14} aria-hidden="true" /> },
+            { id: 'GUIDELINES', label: 'Community Guidelines', icon: <Users size={14} aria-hidden="true" /> },
             { id: 'SUPPORT', label: 'Help & Support', icon: <LifeBuoy size={14} aria-hidden="true" /> },
           ].map((tab) => (
             <button
@@ -214,6 +215,29 @@ export const LegalSupportModal: React.FC<LegalSupportModalProps> = ({
                   </p>
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'GUIDELINES' && (
+            <div className="space-y-4">
+              <h3 className="text-base font-extrabold text-slate-900">Pendo Community Guidelines (18+)</h3>
+              <p className="text-xs text-slate-600">
+                Pendo welcomes consenting adults aged 18+ across Kenya and globally. Every member agrees to uphold these core standards:
+              </p>
+              <ul className="space-y-2.5 text-xs sm:text-sm list-disc pl-5">
+                <li>
+                  <strong>Zero Tolerance for Underage Users:</strong> Only verified adults aged 18+ may create or interact on Pendo. Suspected underage accounts are immediately escalated for human review and permanent removal.
+                </li>
+                <li>
+                  <strong>Respectful Consent &amp; Authentic Representation:</strong> Never impersonate another person, upload non-consensual imagery, or pressure anyone after they decline or unmatch.
+                </li>
+                <li>
+                  <strong>Zero Financial Solicitation or Spam:</strong> Pendo is 100% free. Do not request mobile money, gift cards, or investment transfers, and do not promote spam links in Discovery or Vibe Circles.
+                </li>
+                <li>
+                  <strong>Human Moderation &amp; Fair Appeals:</strong> Automated filters only flag public bio/circle items as advisory signals. Account suspensions, Ngao verification decisions, and appeals are reviewed strictly by human moderators.
+                </li>
+              </ul>
             </div>
           )}
 

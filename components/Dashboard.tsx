@@ -21,6 +21,10 @@ import {
   CheckCircle2,
   Clock,
   Bot,
+  Calendar,
+  Newspaper,
+  Search,
+  Network,
 } from 'lucide-react';
 import {
   AppNotification,
@@ -35,6 +39,8 @@ import {
 } from '../types';
 import { SafeAvatar } from './ui/SafeAvatar';
 import { calculateProfileCompletion, calculateTrustScore } from '../src/lib/trustScore';
+import { LanguageSelector, useLanguage } from '../src/contexts/LanguageContext';
+import { formatLocaleNumber } from '../src/lib/i18n';
 
 interface DashboardProps {
   userProfile: UserProfile;
@@ -64,6 +70,10 @@ interface DashboardProps {
   onRefreshVerificationEmail?: () => Promise<void> | void;
   onOpenAuth?: () => void;
   onOpenPendoAi?: () => void;
+  onOpenConnections?: () => void;
+  followersCount?: number;
+  followingCount?: number;
+  connectionsCount?: number;
   wsConnected?: boolean;
 }
 
@@ -95,8 +105,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onRefreshVerificationEmail,
   onOpenAuth,
   onOpenPendoAi,
+  onOpenConnections,
+  followersCount = 0,
+  followingCount = 0,
+  connectionsCount = 0,
   wsConnected = false,
 }) => {
+  const { language, t } = useLanguage();
   const completion = calculateProfileCompletion(userProfile);
   const trust = calculateTrustScore(userProfile);
   const unreadNotifs = notifications.filter((n) => !n.read).length;
@@ -116,21 +131,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </span>
           <div className="min-w-0">
             <h1 className="text-base font-black text-slate-900 truncate">
-              Karibu, {userProfile.name || 'Friend'}
+              {t.dashboardWelcome}, {userProfile.name || 'Friend'}
             </h1>
             <p className="text-[11px] text-slate-500 truncate">
-              {isGuestUser ? 'Guest Preview' : `${userProfile.location || 'Kenya'} · 100% Free Member`}
+              {isGuestUser
+                ? 'Guest Preview'
+                : `${userProfile.location || 'Global'}${userProfile.country ? `, ${userProfile.country}` : ''} · 100% Free Member`}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <LanguageSelector compact className="hidden sm:inline-flex" />
           {!isGuestUser && (
             <span
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold"
               title="Real-time Firestore & activity synchronization active"
             >
-              <span className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-600'}`} />
+              <span className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-emerald-500' : 'bg-emerald-700'}`} />
               <span>{wsConnected ? 'Live Sync' : 'Synced'}</span>
             </span>
           )}
@@ -298,7 +316,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             {/* Profile Completion Bar */}
             <div className="space-y-2 pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-700">Profile Completion</span>
+                <span className="font-bold text-slate-700">{t.dashboardProfileStrength}</span>
                 <span className="font-mono font-extrabold text-rose-600 tabular-nums">{completion.percent}%</span>
               </div>
               <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
@@ -309,7 +327,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
               {completion.missing.length > 0 && (
                 <p className="text-[11px] text-slate-500">
-                  Next: {completion.missing.slice(0, 3).join(' · ')}
+                  {t.dashboardQuickActions}: {completion.missing.slice(0, 3).join(' · ')}
                 </p>
               )}
               <div className="flex flex-wrap gap-2 pt-1">
@@ -355,25 +373,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-100">
                   <p className="text-[11px] font-bold text-rose-700">Matches</p>
                   <p className="text-xl font-black text-slate-900 font-mono tabular-nums mt-0.5">
-                    {mutualMatches.length}
+                    {formatLocaleNumber(mutualMatches.length, language)}
                   </p>
                 </div>
                 <div className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-100">
                   <p className="text-[11px] font-bold text-indigo-700">Unread Chats</p>
                   <p className="text-xl font-black text-slate-900 font-mono tabular-nums mt-0.5">
-                    {unreadMessages}
+                    {formatLocaleNumber(unreadMessages, language)}
                   </p>
                 </div>
                 <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-100">
                   <p className="text-[11px] font-bold text-emerald-700">Interests Sent</p>
                   <p className="text-xl font-black text-slate-900 font-mono tabular-nums mt-0.5">
-                    {likedIds.length}
+                    {formatLocaleNumber(likedIds.length, language)}
                   </p>
                 </div>
                 <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-100">
                   <p className="text-[11px] font-bold text-amber-800">Circles Joined</p>
                   <p className="text-xl font-black text-slate-900 font-mono tabular-nums mt-0.5">
-                    {joinedCircleIds.length}
+                    {formatLocaleNumber(joinedCircleIds.length, language)}
                   </p>
                 </div>
               </div>
@@ -400,15 +418,63 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </section>
 
+        {/* Social Ecosystem Quick Access */}
+        <section className="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">Pendo Social Ecosystem</h2>
+              <p className="text-[11px] text-slate-500">
+                {formatLocaleNumber(followersCount, language)} followers · {formatLocaleNumber(followingCount, language)} following · {formatLocaleNumber(connectionsCount, language)} connections
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate(AppView.FEED)}
+              className="min-h-[44px] px-3 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Newspaper size={15} aria-hidden="true" />
+              <span>{t.navFeed}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate(AppView.EVENTS)}
+              className="min-h-[44px] px-3 py-2.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Calendar size={15} aria-hidden="true" />
+              <span>{t.navEvents}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate(AppView.SEARCH)}
+              className="min-h-[44px] px-3 py-2.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Search size={15} aria-hidden="true" />
+              <span>{t.navSearch}</span>
+            </button>
+            {onOpenConnections && (
+              <button
+                type="button"
+                onClick={onOpenConnections}
+                className="min-h-[44px] px-3 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Network size={15} aria-hidden="true" />
+                <span>Network</span>
+              </button>
+            )}
+          </div>
+        </section>
+
         {/* Suggested Connections */}
         <section className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                 <Compass size={18} className="text-rose-600" aria-hidden="true" />
-                <span>Suggested Connections</span>
+                <span>{t.dashboardSuggestedConnections}</span>
               </h2>
-              <p className="text-xs text-slate-500">Real eligible adult profiles matching your settings</p>
+              <p className="text-xs text-slate-500">Real eligible adult profiles matching your global settings</p>
             </div>
             <button
               type="button"

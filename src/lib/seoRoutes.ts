@@ -574,6 +574,19 @@ export const SEO_ROUTES: SeoRouteConfig[] = [
     badge: 'Zero Number Leaks',
     priority: '0.90',
     changefreq: 'daily'
+  },
+  {
+    path: '/sw',
+    city: 'Nairobi',
+    label: 'Pendo Kiswahili',
+    h1: 'Pendo — Jukwaa la Kwanza la Uhusiano Salama kwa Watu Wazima 18+',
+    heroSubtitle: 'Kutana na watu wazima waliothibitishwa Kenya na kote ulimwenguni bila malipo yoyote. Usajili salama wa 18+, gumzo la faragha, na vikundi vya heshima.',
+    title: 'Pendo Kiswahili | Jukwaa la Uhusiano na Uchumba Salama 18+',
+    description: 'Kutana na watu wazima waliothibitishwa 18+ Kenya, Afrika Mashariki na ughaibuni bure kabisa kupitia Pendo.',
+    keywords: 'Pendo Kiswahili, kuchumbiana Kenya, uhusiano salama, watu wazima 18+, Pendo Africa',
+    badge: 'Kiswahili · Bure Kabisa',
+    priority: '0.90',
+    changefreq: 'weekly'
   }
 ];
 
@@ -760,6 +773,11 @@ Allow: /
 Allow: /assets/
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
+Disallow: /offline.html
 
 User-agent: Googlebot-Image
 Allow: /
@@ -768,6 +786,10 @@ User-agent: Googlebot-Mobile
 Allow: /
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
 
 User-agent: Google-InspectionTool
 Allow: /
@@ -790,6 +812,10 @@ Allow: /
 Allow: /assets/
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
 
 User-agent: OAI-SearchBot
 Allow: /
@@ -843,6 +869,11 @@ Allow: /
 Allow: /assets/
 Disallow: /api/
 Disallow: /admin
+Disallow: /dashboard
+Disallow: /chat
+Disallow: /profile
+Disallow: /settings
+Disallow: /offline.html
 
 Sitemap: ${SITE_ORIGIN}/sitemap_index.xml
 Sitemap: ${SITE_ORIGIN}/sitemap.xml

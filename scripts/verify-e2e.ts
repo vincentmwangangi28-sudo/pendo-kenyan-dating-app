@@ -111,8 +111,8 @@ async function runUnitAndStaticChecks() {
   assert.equal(isVincentAdminUser({ uid: '3', email: 'vincentmwangangi28@gmail.com', isAnonymous: false, emailVerified: false }), false);
   assert.equal(isVincentAdminUser({ uid: '4', email: 'vincentmwangangi28@gmail.com', isAnonymous: false, emailVerified: true }), true);
 
-  // Sitemap parity, anti-cannibalization & 37 canonical routes (root + 36 hubs)
-  assert.equal(CANONICAL_URLS.length, 37, 'Expected 37 canonical URLs (root + 36 subroutes)');
+  // Sitemap parity, anti-cannibalization & 38 canonical routes (root + 37 hubs including /sw)
+  assert.equal(CANONICAL_URLS.length, 38, 'Expected 38 canonical URLs (root + 37 subroutes)');
   const sitemapXml = generateSitemapXml();
   const citiesSitemapXml = generateCitiesSitemapXml();
   const communitiesSitemapXml = generateCommunitiesSitemapXml();
@@ -130,6 +130,7 @@ async function runUnitAndStaticChecks() {
   assert.equal(publicRobots, expectedRobots, 'public/robots.txt must match generateRobotsTxt()');
 
   for (const requiredPath of [
+    '/sw',
     '/campus-dating-kenya',
     '/diaspora-uk-usa-kenyans',
     '/vibe-circles',
@@ -276,7 +277,7 @@ async function runLiveServerE2E() {
     const statusRes = await fetch(`${BASE_URL}/api/sitemaps/status`);
     assert.equal(statusRes.status, 200);
     const statusJson = (await statusRes.json()) as any;
-    assert.equal(statusJson.masterUrlCount, 37);
+    assert.equal(statusJson.masterUrlCount, 38);
     assert.equal(statusJson.segments.length, 4);
 
     const liveSitemapIndex = await fetch(`${BASE_URL}/sitemap_index.xml`);

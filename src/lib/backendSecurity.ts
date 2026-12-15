@@ -10,12 +10,14 @@ export const ALLOWED_EXACT_ORIGINS = new Set([
 ]);
 
 const VERCEL_PREVIEW_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.vercel\.app$/i;
+const AI_STUDIO_PREVIEW_ORIGIN_RE = /^https:\/\/ais-(dev|pre)-[a-z0-9-]+-[0-9]+\.[a-z0-9-]+\.run\.app$/i;
 const LOCAL_DEV_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/i;
 
 export function isAllowedOrigin(origin: string | undefined): boolean {
   if (!origin) return false;
   if (ALLOWED_EXACT_ORIGINS.has(origin)) return true;
   if (VERCEL_PREVIEW_ORIGIN_RE.test(origin)) return true;
+  if (AI_STUDIO_PREVIEW_ORIGIN_RE.test(origin)) return true;
   if (process.env.NODE_ENV !== 'production' && LOCAL_DEV_ORIGIN_RE.test(origin)) return true;
   return false;
 }

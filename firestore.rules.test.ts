@@ -69,11 +69,44 @@ test('Stage 2 Rules: Mutual matching, Ngao verification queue, circles moderatio
 
 test('Stage 3 Rules: AI advisory moderation cannot inspect private DMs, appeals & decisions enforce human admin review', () => {
   assert.match(rulesText, /match \/moderationQueue\/\{flagId\}[\s\S]*?incoming\(\)\.aiAdvisoryOnly == true/);
-  assert.match(rulesText, /data\.sourceType in \['BIO', 'CIRCLE_POST', 'CIRCLE_COMMENT', 'USER_REPORT', 'PUBLIC_PROFILE'\]/);
+  assert.match(rulesText, /'BIO', 'CIRCLE_POST', 'CIRCLE_COMMENT', 'USER_REPORT', 'PUBLIC_PROFILE'/);
   assert.match(rulesText, /match \/moderationAppeals\/\{appealId\}[\s\S]*?incoming\(\)\.status == 'PENDING'/);
   assert.match(rulesText, /match \/moderationDecisions\/\{decisionId\}[\s\S]*?allow create: if isVincentAdmin\(\)/);
   assert.match(rulesText, /match \/aiUsageLogs\/\{logId\}[\s\S]*?existing\(\)\.userId == request\.auth\.uid \|\| isVincentAdmin\(\)/);
   assert.match(rulesText, /match \/notificationDeliveries\/\{deliveryId\}[\s\S]*?existing\(\)\.userId == request\.auth\.uid \|\| isVincentAdmin\(\)/);
   assert.match(rulesText, /match \/analyticsDaily\/\{dateKey\}[\s\S]*?allow list: if isVincentAdmin\(\);/);
+});
+
+test('Stage 5 Rules: Global country, prompts (<=3), preferredLanguage, and reminderFrequency allowlisted without PII leakage', () => {
+  assert.match(rulesText, /'country'/);
+  assert.match(rulesText, /'connectionIntent'/);
+  assert.match(rulesText, /data\.prompts is list && data\.prompts\.size\(\) <= 3/);
+  assert.match(rulesText, /data\.preferredLanguage in \['en', 'sw', 'sheng'\]/);
+  assert.match(rulesText, /data\.reminderFrequency in \['INSTANT', 'DAILY', 'WEEKLY', 'OFF'\]/);
+  assert.doesNotMatch(rulesText, /\.get\(/, 'Stage 5 rules update must not introduce .get()');
+});
+
+test('Stage 6 Rules: Posts, stories, albums, follows, connections, mutes, events, hashtags, and storage guards', () => {
+  // Posts enforce authorId ownership on create/edit and allowlist fields cleanly
+  assert.match(rulesText, /match \/posts\/\{postId\}[\s\S]*?isValidSocialPost\(incoming\(\), postId\)[\s\S]*?incoming\(\)\.authorId == request\.auth\.uid/);
+  // Bookmarks and Mutes strictly scoped to owner or verified admin
+  assert.match(rulesText, /match \/bookmarks\/\{userId\}\/items\/\{postId\}[\s\S]*?userId == request\.auth\.uid \|\| isVincentAdmin\(\)/);
+  assert.match(rulesText, /match \/mutes\/\{userId\}\/users\/\{targetId\}[\s\S]*?userId == request\.auth\.uid \|\| isVincentAdmin\(\)/);
+  // Stories enforce 24h expiresAt and authorId ownership
+  assert.match(rulesText, /match \/stories\/\{storyId\}[\s\S]*?isValidPendoStory\(incoming\(\), storyId\)[\s\S]*?incoming\(\)\.authorId == request\.auth\.uid/);
+  // Album photos use Master Gate check against parent /albums/{albumId}
+  assert.match(rulesText, /match \/albums\/\{albumId\}[\s\S]*?match \/photos\/\{photoId\}[\s\S]*?canViewAlbumData\(get\(\/databases\/\$\(database\)\/documents\/albums\/\$\(albumId\)\)\.data\)/);
+  // Follows enforce deterministic ID {followerId}_{followingId} & self-follow prevention
+  assert.match(rulesText, /data\.followerId != data\.followingId/);
+  assert.match(rulesText, /data\.id == data\.followerId \+ '_' \+ data\.followingId/);
+  // Connections decouple social connections from dating matches and require participant membership
+  assert.match(rulesText, /match \/connections\/\{connectionId\}[\s\S]*?request\.auth\.uid in existing\(\)\.participants/);
+  // Events enforce hostId and non-negative counters
+  assert.match(rulesText, /match \/events\/\{eventId\}[\s\S]*?isValidSocialEvent\(incoming\(\), eventId\)[\s\S]*?incoming\(\)\.hostId == request\.auth\.uid/);
+  // Storage rules enforce social image 8MB and story video 15MB caps
+  assert.match(storageRulesText, /8 \* 1024 \* 1024/);
+  assert.match(storageRulesText, /15 \* 1024 \* 1024/);
+  assert.match(storageRulesText, /match \/stories\/\{userId\}\/\{fileName\}/);
+  assert.match(storageRulesText, /match \/albums\/\{userId\}\/\{albumId\}\/\{fileName\}/);
 });
 

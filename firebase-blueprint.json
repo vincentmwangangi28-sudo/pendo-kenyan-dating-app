@@ -10,6 +10,7 @@
         "age": { "type": "number" },
         "ageVerified": { "type": "boolean" },
         "ageAttested18Plus": { "type": "boolean" },
+        "country": { "type": "string", "maxLength": 64 },
         "location": { "type": "string", "maxLength": 64 },
         "neighborhood": { "type": "string", "maxLength": 128 },
         "zodiacSign": { "type": "string", "maxLength": 32 },
@@ -18,6 +19,10 @@
         "languages": { "type": "array", "items": { "type": "string", "maxLength": 48 } },
         "gender": { "type": "string", "maxLength": 32 },
         "lookingFor": { "type": "string", "maxLength": 32 },
+        "connectionIntent": { "type": "string", "maxLength": 64 },
+        "prompts": { "type": "array", "items": { "type": "object" } },
+        "preferredLanguage": { "type": "string", "enum": ["en", "sw", "sheng"] },
+        "reminderFrequency": { "type": "string", "enum": ["INSTANT", "DAILY", "WEEKLY", "OFF"] },
         "photoUrl": { "type": "string", "maxLength": 200000 },
         "photoUrls": { "type": "array", "items": { "type": "string", "maxLength": 2048 } },
         "voiceUrl": { "type": "string", "maxLength": 450000 },
@@ -45,6 +50,17 @@
         "suspended": { "type": "boolean" },
         "giftsSent": { "type": "number" },
         "giftsReceived": { "type": "number" },
+        "followersCount": { "type": "number" },
+        "followingCount": { "type": "number" },
+        "connectionsCount": { "type": "number" },
+        "postsCount": { "type": "number" },
+        "storageUsedBytes": { "type": "number" },
+        "profilePostVisibility": { "type": "string", "enum": ["PUBLIC", "CONNECTIONS"] },
+        "storyVisibilityDefault": { "type": "string", "enum": ["PUBLIC", "CONNECTIONS", "FOLLOWERS"] },
+        "albumVisibilityDefault": { "type": "string", "enum": ["PUBLIC", "CONNECTIONS", "PRIVATE"] },
+        "allowTagging": { "type": "boolean" },
+        "mutedUserIds": { "type": "array", "items": { "type": "string", "maxLength": 128 } },
+        "followedHashtags": { "type": "array", "items": { "type": "string", "maxLength": 48 } },
         "createdAt": { "type": "number" },
         "updatedAt": { "type": "number" },
         "recommendationWeights": { "type": "object" },
@@ -183,7 +199,7 @@
     },
     "circleCommunity": {
       "title": "Pendo Community Circle",
-      "description": "Community circle with membership, posts, comments, and moderation.",
+      "description": "Community circle with membership, posts, comments, announcements, photos, join requests, and moderation.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
@@ -198,6 +214,8 @@
         "minTrustScore": { "type": "number" },
         "memberCount": { "type": "number" },
         "isOfficial": { "type": "boolean" },
+        "requiresApproval": { "type": "boolean" },
+        "guidelines": { "type": "string", "maxLength": 2000 },
         "createdAt": { "type": "number" }
       },
       "required": ["id", "name", "description", "ownerId", "createdAt"]
@@ -225,16 +243,25 @@
     },
     "notificationItem": {
       "title": "User Notification",
-      "description": "Private notification item for matches, messages, likes, free Zawadi, verification updates, and meetups.",
+      "description": "Private notification item for matches, messages, likes, free Zawadi, social events, stories, and verification updates.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
         "senderId": { "type": "string", "maxLength": 128 },
-        "type": { "type": "string", "enum": ["MATCH", "MESSAGE", "LIKE", "ZAWADI", "MEETUP", "CIRCLE", "VERIFICATION", "ACCOUNT"] },
+        "type": {
+          "type": "string",
+          "enum": [
+            "MATCH", "MESSAGE", "LIKE", "ZAWADI", "MEETUP", "CIRCLE", "VERIFICATION", "ACCOUNT",
+            "FOLLOW", "CONNECTION_REQUEST", "CONNECTION_ACCEPTED", "POST_LIKE", "POST_COMMENT",
+            "MENTION", "TAG", "STORY", "EVENT", "COMMUNITY_UPDATE"
+          ]
+        },
         "title": { "type": "string", "maxLength": 160 },
         "body": { "type": "string", "maxLength": 500 },
         "read": { "type": "boolean" },
+        "targetView": { "type": "string", "maxLength": 32 },
+        "targetId": { "type": "string", "maxLength": 128 },
         "dedupeKey": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "number" }
       },
@@ -253,6 +280,363 @@
         "notes": { "type": "string", "maxLength": 2000 }
       },
       "required": ["ownerEmail", "updatedAt", "completedSteps"]
+    },
+    "socialPost": {
+      "title": "Global Social Feed Post",
+      "description": "Text and multi-photo post created by verified 18+ members with visibility scoping.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorPhoto": { "type": "string", "maxLength": 2048 },
+        "authorVerified": { "type": "boolean" },
+        "authorLocation": { "type": "string", "maxLength": 64 },
+        "authorCountry": { "type": "string", "maxLength": 64 },
+        "content": { "type": "string", "maxLength": 3000 },
+        "media": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "CONNECTIONS", "COMMUNITY"] },
+        "allowedViewerIds": { "type": "array" },
+        "circleId": { "type": "string", "maxLength": 128 },
+        "circleName": { "type": "string", "maxLength": 80 },
+        "hashtags": { "type": "array" },
+        "mentionedUserIds": { "type": "array" },
+        "taggedUserIds": { "type": "array" },
+        "sharedPostId": { "type": "string", "maxLength": 128 },
+        "sharedPostAuthorName": { "type": "string", "maxLength": 80 },
+        "sharedPostExcerpt": { "type": "string", "maxLength": 400 },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "sharesCount": { "type": "number" },
+        "isEdited": { "type": "boolean" },
+        "removed": { "type": "boolean" },
+        "removedReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "authorId", "authorName", "content", "visibility", "hashtags", "likesCount", "commentsCount", "sharesCount", "createdAt", "updatedAt"]
+    },
+    "socialComment": {
+      "title": "Social Post Comment",
+      "description": "Threaded comment or reply on a social feed post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "postId": { "type": "string", "maxLength": 128 },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorPhoto": { "type": "string", "maxLength": 2048 },
+        "authorVerified": { "type": "boolean" },
+        "content": { "type": "string", "maxLength": 1000 },
+        "mentionedUserIds": { "type": "array" },
+        "likesCount": { "type": "number" },
+        "removed": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "postId", "authorId", "authorName", "content", "likesCount", "createdAt"]
+    },
+    "socialBookmark": {
+      "title": "Social Post Bookmark",
+      "description": "Owner-private bookmark referencing a social post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["postId", "userId", "createdAt"]
+    },
+    "pendoStory": {
+      "title": "Pendo 24-Hour Story",
+      "description": "Ephemeral 24-hour photo or short video story with overlay, caption, viewer tracking, and expiration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorPhoto": { "type": "string", "maxLength": 2048 },
+        "authorVerified": { "type": "boolean" },
+        "mediaType": { "type": "string", "enum": ["PHOTO", "VIDEO"] },
+        "mediaUrl": { "type": "string", "maxLength": 2048 },
+        "thumbnailUrl": { "type": "string", "maxLength": 2048 },
+        "storagePath": { "type": "string", "maxLength": 256 },
+        "textOverlay": { "type": "string", "maxLength": 240 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "CONNECTIONS", "FOLLOWERS"] },
+        "allowedViewerIds": { "type": "array" },
+        "viewersCount": { "type": "number" },
+        "likesCount": { "type": "number" },
+        "removed": { "type": "boolean" },
+        "expiresAt": { "type": "number" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "authorId", "authorName", "mediaType", "mediaUrl", "visibility", "viewersCount", "likesCount", "expiresAt", "createdAt"]
+    },
+    "storyViewer": {
+      "title": "Story Viewer Record",
+      "description": "Tracks unique viewership of a Pendo story.",
+      "type": "object",
+      "properties": {
+        "viewerId": { "type": "string", "maxLength": 128 },
+        "viewerName": { "type": "string", "maxLength": 80 },
+        "viewerPhoto": { "type": "string", "maxLength": 2048 },
+        "reaction": { "type": "string", "maxLength": 16 },
+        "viewedAt": { "type": "number" }
+      },
+      "required": ["viewerId", "viewerName", "viewedAt"]
+    },
+    "photoAlbum": {
+      "title": "Member Photo Album",
+      "description": "User photo album with visibility controls (PUBLIC, CONNECTIONS, PRIVATE).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "CONNECTIONS", "PRIVATE"] },
+        "allowedViewerIds": { "type": "array" },
+        "coverUrl": { "type": "string", "maxLength": 2048 },
+        "photosCount": { "type": "number" },
+        "removed": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "ownerId", "ownerName", "title", "visibility", "photosCount", "createdAt", "updatedAt"]
+    },
+    "albumPhoto": {
+      "title": "Album Photo",
+      "description": "Individual photo inside a user photo album.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "albumId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "url": { "type": "string", "maxLength": 2048 },
+        "thumbnailUrl": { "type": "string", "maxLength": 2048 },
+        "storagePath": { "type": "string", "maxLength": 256 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "orderIndex": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "removed": { "type": "boolean" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "albumId", "ownerId", "url", "thumbnailUrl", "orderIndex", "createdAt"]
+    },
+    "followRelation": {
+      "title": "Social Follow Relation",
+      "description": "One-way social follow relationship decoupled from mutual romantic matches.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "followerId": { "type": "string", "maxLength": 128 },
+        "followingId": { "type": "string", "maxLength": 128 },
+        "followerName": { "type": "string", "maxLength": 80 },
+        "followerPhoto": { "type": "string", "maxLength": 2048 },
+        "followingName": { "type": "string", "maxLength": 80 },
+        "followingPhoto": { "type": "string", "maxLength": 2048 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "followerId", "followingId", "followerName", "followingName", "createdAt"]
+    },
+    "connectionRequest": {
+      "title": "Social Connection Request",
+      "description": "Accepted or pending social friend connection decoupled from mutual dating matches.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participants": { "type": "array" },
+        "requesterId": { "type": "string", "maxLength": 128 },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 80 },
+        "requesterPhoto": { "type": "string", "maxLength": 2048 },
+        "recipientName": { "type": "string", "maxLength": 80 },
+        "recipientPhoto": { "type": "string", "maxLength": 2048 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED"] },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "participants", "requesterId", "recipientId", "requesterName", "recipientName", "status", "createdAt", "updatedAt"]
+    },
+    "muteRecord": {
+      "title": "User Mute Record",
+      "description": "Owner-private mute setting hiding a user's posts and stories from the owner's feed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "mutedUserId": { "type": "string", "maxLength": 128 },
+        "mutedUserName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "userId", "mutedUserId", "createdAt"]
+    },
+    "socialEvent": {
+      "title": "Pendo Social Event",
+      "description": "Community or member-hosted social activity using general city/country locations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostId": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "maxLength": 80 },
+        "hostPhoto": { "type": "string", "maxLength": 2048 },
+        "hostVerified": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "coverUrl": { "type": "string", "maxLength": 2048 },
+        "coverStoragePath": { "type": "string", "maxLength": 256 },
+        "city": { "type": "string", "maxLength": 64 },
+        "country": { "type": "string", "maxLength": 64 },
+        "venueLabel": { "type": "string", "maxLength": 120 },
+        "startsAt": { "type": "number" },
+        "endsAt": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "CONNECTIONS", "COMMUNITY"] },
+        "allowedViewerIds": { "type": "array" },
+        "circleId": { "type": "string", "maxLength": 128 },
+        "circleName": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 64 },
+        "attendeeCount": { "type": "number" },
+        "interestedCount": { "type": "number" },
+        "maxCapacity": { "type": "number" },
+        "cancelled": { "type": "boolean" },
+        "removed": { "type": "boolean" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "hostId", "hostName", "title", "description", "city", "country", "startsAt", "visibility", "attendeeCount", "interestedCount", "createdAt", "updatedAt"]
+    },
+    "eventRsvp": {
+      "title": "Social Event RSVP",
+      "description": "Attendee RSVP state (GOING, INTERESTED, CANCELLED) for a social event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 80 },
+        "userPhoto": { "type": "string", "maxLength": 2048 },
+        "status": { "type": "string", "enum": ["GOING", "INTERESTED", "CANCELLED"] },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["eventId", "userId", "userName", "status", "updatedAt"]
+    },
+    "eventInvite": {
+      "title": "Social Event Invitation",
+      "description": "Invitation sent to a connection for a social event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128 },
+        "inviterId": { "type": "string", "maxLength": 128 },
+        "inviterName": { "type": "string", "maxLength": 80 },
+        "inviteeId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["eventId", "inviterId", "inviterName", "inviteeId", "status", "createdAt"]
+    },
+    "circleAnnouncement": {
+      "title": "Community Circle Announcement",
+      "description": "Announcement posted by circle owner or moderator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 1500 },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "circleId", "authorId", "authorName", "title", "body", "createdAt"]
+    },
+    "circleJoinRequest": {
+      "title": "Community Circle Join Request",
+      "description": "Membership request awaiting owner or moderator review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 80 },
+        "userPhoto": { "type": "string", "maxLength": 2048 },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "number" },
+        "reviewedAt": { "type": "number" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "circleId", "userId", "userName", "status", "createdAt"]
+    },
+    "circlePhoto": {
+      "title": "Community Circle Gallery Photo",
+      "description": "Shared community photo inside a circle gallery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "circleId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "url": { "type": "string", "maxLength": 2048 },
+        "thumbnailUrl": { "type": "string", "maxLength": 2048 },
+        "storagePath": { "type": "string", "maxLength": 256 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "removed": { "type": "boolean" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "circleId", "authorId", "authorName", "url", "createdAt"]
+    },
+    "hashtagRecord": {
+      "title": "Hashtag Index Record",
+      "description": "Real DB-backed hashtag usage and follower counts powering trending topics.",
+      "type": "object",
+      "properties": {
+        "tag": { "type": "string", "maxLength": 48, "pattern": "^[a-z0-9_]+$" },
+        "displayTag": { "type": "string", "maxLength": 50 },
+        "postsCount": { "type": "number" },
+        "followersCount": { "type": "number" },
+        "lastUsedAt": { "type": "number" }
+      },
+      "required": ["tag", "displayTag", "postsCount", "lastUsedAt"]
+    },
+    "socialReport": {
+      "title": "Social Content Report",
+      "description": "Member-submitted report against posts, comments, stories, events, communities, media, or users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["POST", "COMMENT", "STORY", "EVENT", "COMMUNITY", "MEDIA", "USER"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "targetOwnerId": { "type": "string", "maxLength": 128 },
+        "targetExcerpt": { "type": "string", "maxLength": 400 },
+        "reason": {
+          "type": "string",
+          "enum": ["HARASSMENT", "FAKE_PROFILE", "UNDERAGE_SUSPECTED", "SCAM_OR_SOLICITATION", "INAPPROPRIATE_CONTENT", "OTHER"]
+        },
+        "details": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED_REMOVED", "DISMISSED"] },
+        "reviewedBy": { "type": "string", "maxLength": 160 },
+        "reviewedAt": { "type": "number" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "reporterId", "reporterName", "targetType", "targetId", "reason", "details", "status", "createdAt"]
+    },
+    "storageUsage": {
+      "title": "User Storage Usage Quota",
+      "description": "Tracks total media bytes uploaded by a user for quota control and safe cleanup.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "totalBytes": { "type": "number" },
+        "fileCount": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["userId", "totalBytes", "fileCount", "updatedAt"]
     }
   },
   "firestore": {
@@ -294,7 +678,19 @@
     },
     "/circles/{circleId}": {
       "schema": { "$ref": "#/entities/circleCommunity" },
-      "description": "Pendo Community Circles with memberships, posts, likes, and comments subcollections."
+      "description": "Pendo Community Circles with memberships, posts, likes, comments, announcements, join requests, and gallery photos."
+    },
+    "/circles/{circleId}/announcements/{annId}": {
+      "schema": { "$ref": "#/entities/circleAnnouncement" },
+      "description": "Owner/moderator announcements within a community circle."
+    },
+    "/circles/{circleId}/joinRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/circleJoinRequest" },
+      "description": "Member join requests for moderated community circles."
+    },
+    "/circles/{circleId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/circlePhoto" },
+      "description": "Shared photo gallery items inside a community circle."
     },
     "/verificationRequests/{requestId}": {
       "schema": { "$ref": "#/entities/verificationRequest" },
@@ -310,7 +706,7 @@
     },
     "/boostTransactions/{txId}": {
       "schema": { "type": "object" },
-      "description": "Profile Boost transaction ledger (Free community boosts and configured payment gateways)."
+      "description": "Profile Boost transaction ledger (Free community boosts)."
     },
     "/notifications/{userId}/items/{itemId}": {
       "schema": { "$ref": "#/entities/notificationItem" },
@@ -342,7 +738,7 @@
     },
     "/moderationQueue/{flagId}": {
       "schema": { "type": "object" },
-      "description": "Advisory AI content-flagging queue for public content only; requires human admin decision (never auto-bans or reads private DMs)."
+      "description": "Advisory AI content-flagging queue for public content only; requires human admin decision."
     },
     "/moderationAppeals/{appealId}": {
       "schema": { "type": "object" },
@@ -367,6 +763,86 @@
     "/analyticsDaily/{dateKey}": {
       "schema": { "type": "object" },
       "description": "Daily aggregated Pendo metrics snapshots powering the Admin Analytics Dashboard."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/socialPost" },
+      "description": "Global social feed posts with PUBLIC, CONNECTIONS, and COMMUNITY visibility controls."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Deterministic per-user post likes preventing duplicate likes."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/socialComment" },
+      "description": "Comments and nested replies on a social post."
+    },
+    "/posts/{postId}/comments/{commentId}/likes/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Deterministic per-user comment likes."
+    },
+    "/bookmarks/{userId}/items/{postId}": {
+      "schema": { "$ref": "#/entities/socialBookmark" },
+      "description": "Owner-private bookmarked posts."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/pendoStory" },
+      "description": "24-hour ephemeral photo and video stories."
+    },
+    "/stories/{storyId}/views/{viewerId}": {
+      "schema": { "$ref": "#/entities/storyViewer" },
+      "description": "Unique story viewer tracking records."
+    },
+    "/stories/{storyId}/likes/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Deterministic per-user story likes."
+    },
+    "/albums/{albumId}": {
+      "schema": { "$ref": "#/entities/photoAlbum" },
+      "description": "Member photo albums with PUBLIC, CONNECTIONS, and PRIVATE visibility."
+    },
+    "/albums/{albumId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/albumPhoto" },
+      "description": "Photos belonging to a member photo album protected by parent album Master Gate."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/followRelation" },
+      "description": "One-way social follow graph strictly separate from mutual romantic matches."
+    },
+    "/connections/{connectionId}": {
+      "schema": { "$ref": "#/entities/connectionRequest" },
+      "description": "Social friend connection requests and accepted friend links separate from dating matches."
+    },
+    "/mutes/{userId}/users/{targetId}": {
+      "schema": { "$ref": "#/entities/muteRecord" },
+      "description": "Owner-private user mute preferences."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/socialEvent" },
+      "description": "Pendo social events and community activities with city/country general locations."
+    },
+    "/events/{eventId}/rsvps/{userId}": {
+      "schema": { "$ref": "#/entities/eventRsvp" },
+      "description": "Event RSVP statuses (GOING, INTERESTED, CANCELLED)."
+    },
+    "/events/{eventId}/invites/{inviteeId}": {
+      "schema": { "$ref": "#/entities/eventInvite" },
+      "description": "Event invitations sent to member connections."
+    },
+    "/hashtags/{tag}": {
+      "schema": { "$ref": "#/entities/hashtagRecord" },
+      "description": "Normalized hashtags and real usage/follower counters powering trending discovery."
+    },
+    "/hashtagFollows/{userId}/tags/{tag}": {
+      "schema": { "type": "object" },
+      "description": "Owner-private followed hashtags."
+    },
+    "/socialReports/{reportId}": {
+      "schema": { "$ref": "#/entities/socialReport" },
+      "description": "Member reports for posts, comments, stories, events, communities, media, and users."
+    },
+    "/storageUsage/{userId}": {
+      "schema": { "$ref": "#/entities/storageUsage" },
+      "description": "Per-user media storage byte usage and quota tracking."
     }
   }
 }

@@ -211,5 +211,181 @@ test.describe('Pendo Kenya Dating E2E', () => {
 
     expect(pageErrors).toEqual([]);
   });
+
+  test('Stage 5: i18n EN/SW/Sheng switcher persistence, /sw route, and noindex guard', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    const robotsMeta = page.locator('meta[name="robots"]');
+    await expect(robotsMeta).toHaveAttribute('content', /index,\s*follow/i);
+
+    // Switch language to Kiswahili via LanguageSelector and verify HTML lang + persistence across reload
+    const langSelect = page.getByLabel('Select Language');
+    await langSelect.selectOption('sw');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'sw');
+    await expect(page.getByRole('button', { name: /Tazama kama Mgeni/i })).toBeVisible();
+
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'sw');
+    await expect(page.getByRole('button', { name: /Tazama kama Mgeni/i })).toBeVisible();
+
+    // Switch to Sheng and verify Sheng CTA copy
+    await page.getByLabel('Select Language').selectOption('sheng');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en-KE');
+    await expect(page.getByRole('button', { name: /Cheki kama Guest/i })).toBeVisible();
+
+    // Reset back to English
+    await page.getByLabel('Select Language').selectOption('en');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+    // Direct /sw SEO route sets Swahili locale cleanly
+    await page.goto('/sw');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'sw');
+    await expect(page.getByRole('button', { name: /Tazama kama Mgeni/i })).toBeVisible();
+  });
+
+  test('Stage 5: Global Profile Preview, Discovery country/search filters, Accessibility & offline.html', async ({ page, isMobile }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    // Ensure English in case prior test persisted Swahili
+    await page.getByLabel('Select Language').selectOption('en');
+
+    // Verify Skip to Main Content accessibility link is rendered
+    await expect(page.getByRole('link', { name: /Skip to main content/i })).toHaveAttribute('href', '#main-content');
+
+    // Guest preview -> Profile Setup with Country, Prompts, and Public Profile Preview Modal + Escape close
+    await page.getByRole('button', { name: 'Preview as Guest' }).click();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex,\s*nofollow/i);
+
+    await page.getByLabel('Country').selectOption('United Kingdom');
+    await page.getByRole('button', { name: 'Preview Profile' }).click();
+    const previewDialog = page.getByRole('dialog', { name: /Public Profile Preview/i });
+    await expect(previewDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(previewDialog).toHaveCount(0);
+
+    // Save -> Discovery -> verify noindex meta + Escape closes Notifications drawer
+    await page.getByRole('button', { name: 'Save & Start Matching' }).click();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex,\s*nofollow/i);
+
+    await page.getByRole('button', { name: 'Open Notifications' }).click();
+    await expect(page.getByRole('dialog', { name: 'Real-Time Notifications' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Real-Time Notifications' })).toHaveCount(0);
+
+    // Global country filter in Discovery sidebar / drawer
+    const sidebar = isMobile
+      ? page.getByRole('dialog', { name: 'Discovery Filter Sidebar' })
+      : page.getByRole('complementary', { name: 'Discovery Filter Sidebar' });
+    if (isMobile) {
+      await page.getByRole('button', { name: 'Open Filter Sidebar' }).click();
+    }
+    await expect(sidebar).toBeVisible();
+    await sidebar.getByLabel('Country').selectOption('United Kingdom');
+    await expect(sidebar.getByText(/Showing 1 of 16 profiles/i)).toBeVisible();
+    if (isMobile) {
+      await sidebar.getByRole('button', { name: /Show 1 Match/i }).click();
+    }
+    await expect(page.getByRole('heading', { name: /Kiprop/i })).toBeVisible();
+
+    // Mobile horizontal overflow check
+    if (isMobile) {
+      const hasOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
+      );
+      expect(hasOverflow).toBe(false);
+    }
+
+    // Offline fallback page loads cleanly
+    const offlineResp = await page.goto('/offline.html');
+    expect(offlineResp?.status()).toBe(200);
+    await expect(page.getByRole('button', { name: /Try Reconnecting/i })).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Stage 6: Social Feed, 24h Stories modal, Albums & 250MB Quota, Events, Global Search & Public Profile', async ({ page, isMobile }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await page.getByLabel('Select Language').selectOption('en');
+    await page.getByRole('button', { name: 'Preview as Guest' }).click();
+
+    // Verify Profile Setup Stage 6 Tabs (Photo Albums + Social Privacy & 250MB storage meter)
+    await page.getByRole('tab', { name: 'Photo Albums' }).click();
+    await expect(page.getByText(/Photo Albums/i).first()).toBeVisible();
+    await page.getByRole('tab', { name: 'Social Privacy' }).click();
+    await expect(page.getByText(/250 MB/i)).toBeVisible();
+    await page.getByRole('tab', { name: 'Profile Details' }).click();
+    await page.getByRole('button', { name: 'Save & Start Matching' }).click();
+
+    // Navigate to Social Feed via Primary App Navigation
+    const nav = page.getByRole('navigation', { name: 'Primary App Navigation' });
+    await expect(nav).toBeVisible();
+    await nav.getByRole('button', { name: 'Feed' }).click();
+    await expect(page.getByRole('heading', { name: 'Social Feed' })).toBeVisible();
+
+    // Open Story composer dialog & verify Escape dismisses
+    await page.getByRole('button', { name: '+ Add Story' }).click();
+    const storyDialog = page.getByRole('dialog');
+    await expect(storyDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(storyDialog).toHaveCount(0);
+
+    // Publish a social post with #NairobiVibes, filter by hashtag, bookmark, and add a comment
+    await page.getByLabel('Create a social post').fill('Weekend coffee meetup planning in Westlands! #NairobiVibes');
+    await page.getByRole('button', { name: 'Post', exact: true }).click();
+    await expect(page.getByText(/Weekend coffee meetup planning in Westlands!/i)).toBeVisible();
+
+    await page.getByRole('button', { name: '#NairobiVibes', exact: true }).first().click();
+    await expect(page.getByText(/Filtering feed by/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filter' }).click();
+
+    await page.getByRole('button', { name: 'Bookmark post' }).first().click();
+    await expect(page.getByRole('button', { name: 'Remove bookmark' }).first()).toBeVisible();
+
+    // Open comments drawer on our newly created post and submit a comment
+    await page.locator('article').first().getByRole('button', { name: '0', exact: true }).nth(1).click();
+    const commentInput = page.getByPlaceholder(/Write a respectful comment/i).first();
+    await expect(commentInput).toBeVisible();
+    await commentInput.fill('Looking forward to Saturday!');
+    await page.getByRole('button', { name: 'Reply', exact: true }).first().click();
+    await expect(page.getByText('Looking forward to Saturday!')).toBeVisible();
+
+    // Open + Create and Explore menu -> navigate to Events
+    await nav.getByRole('button', { name: 'Create and Explore' }).click();
+    const createMenu = page.getByRole('dialog', { name: 'Create and Explore Pendo' });
+    await expect(createMenu).toBeVisible();
+    await createMenu.getByRole('button', { name: /Events/i }).click();
+
+    await expect(page.getByRole('heading', { name: /Pendo Events/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Create Event' }).click();
+    await expect(page.getByText(/Pendo does not inspect or certify external venues/i)).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Open Global Search from + menu -> search member & open Public Profile
+    await nav.getByRole('button', { name: 'Create and Explore' }).click();
+    await page.getByRole('dialog', { name: 'Create and Explore Pendo' }).getByRole('button', { name: /Search/i }).click();
+    await expect(page.getByRole('heading', { name: /Global Search & Trending Topics/i })).toBeVisible();
+
+    await page.getByLabel('Global Pendo search').fill('Wanjiku');
+    await expect(page.getByRole('button', { name: /Wanjiku/i }).first()).toBeVisible();
+    await page.getByRole('button', { name: /Wanjiku/i }).first().click();
+
+    await expect(page.getByRole('button', { name: /Follow/i }).first()).toBeVisible();
+
+    if (isMobile) {
+      const hasOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
+      );
+      expect(hasOverflow).toBe(false);
+    }
+
+    expect(pageErrors).toEqual([]);
+  });
 });
+
+
 

@@ -17,12 +17,13 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { ModerationAppeal, UserProfile } from '../types';
+import { ModerationAppeal, ReminderFrequency, UserProfile } from '../types';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import type { LegalTab } from './LegalSupportModal';
 import { useToast } from './ui/ToastProvider';
 import { refreshCurrentAuthUser, resendVerificationEmail } from '../services/firebase';
 import { fetchUserAppeals, submitModerationAppeal } from '../services/stage3Service';
+import { LanguageSelector, useLanguage } from '../src/contexts/LanguageContext';
 
 interface SettingsModalProps {
   open: boolean;
@@ -56,6 +57,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenLegalTab,
 }) => {
   const toast = useToast();
+  const { t } = useLanguage();
   const [confirmAction, setConfirmAction] = useState<'DEACTIVATE' | 'DELETE' | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [appeals, setAppeals] = useState<ModerationAppeal[]>([]);
@@ -290,6 +292,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {alertsEnabled ? 'Enabled' : 'Muted'}
               </button>
             </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+              <div>
+                <p className="text-sm font-bold text-slate-900">{t.settingsLanguageLabel}</p>
+                <p className="text-xs text-slate-600">
+                  Switch interface language between English, Kiswahili, and Kenyan Sheng.
+                </p>
+              </div>
+              <LanguageSelector
+                onAfterChange={(nextLang) => onUpdateSettings({ preferredLanguage: nextLang })}
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+              <div>
+                <label htmlFor="settings-reminder-freq" className="block text-sm font-bold text-slate-900">
+                  {t.settingsReminderFrequency}
+                </label>
+                <p className="text-xs text-slate-600">
+                  Choose how often Pendo sends non-urgent activity reminders.
+                </p>
+              </div>
+              <select
+                id="settings-reminder-freq"
+                value={userProfile.reminderFrequency || 'INSTANT'}
+                onChange={(e) =>
+                  onUpdateSettings({ reminderFrequency: e.target.value as ReminderFrequency })
+                }
+                className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800"
+              >
+                <option value="INSTANT">{t.reminderInstant}</option>
+                <option value="DAILY">{t.reminderDaily}</option>
+                <option value="WEEKLY">{t.reminderWeekly}</option>
+                <option value="OFF">{t.reminderOff}</option>
+              </select>
+            </div>
           </section>
 
           {/* Blocked Users */}
@@ -354,8 +392,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onOpenLegalTab('SUPPORT')}
+                onClick={() => onOpenLegalTab('GUIDELINES')}
                 className="min-h-[44px] px-3 rounded-2xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer"
+              >
+                <Shield size={15} className="text-indigo-600" aria-hidden="true" />
+                <span>Community Guidelines</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenLegalTab('SUPPORT')}
+                className="min-h-[44px] px-3 rounded-2xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer col-span-2 sm:col-span-1"
               >
                 <LifeBuoy size={15} className="text-rose-600" aria-hidden="true" />
                 <span>Help &amp; Support</span>

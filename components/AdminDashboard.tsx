@@ -33,6 +33,10 @@ import {
   Play,
   Sliders,
   BellRing,
+  Database,
+  Flag,
+  Hash,
+  Trash2,
 } from 'lucide-react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
@@ -54,6 +58,7 @@ import {
   downloadAdminAnalyticsCsv,
   fetchAdminAiMetricsAndConfig,
   fetchAdminAnalyticsSummary,
+  fetchAdminBackupManifest,
   fetchAdminHealthReport,
   fetchAdminJobsState,
   fetchAdminModerationAndAppeals,
@@ -62,13 +67,21 @@ import {
   triggerAdminJobRun,
   triggerAdminNotificationRetry,
 } from '../services/stage3Service';
+import {
+  adminDeleteHashtag,
+  fetchSocialModerationOverview,
+  resolveSocialReportAndModerateTarget,
+} from '../services/socialService';
 import { safeStorage } from '../services/storage';
 import { ADMIN_DISPLAY_NAME, ADMIN_EMAIL, AuthLikeUser, isVincentAdminUser } from '../src/lib/adminAuth';
+import { GLOBAL_COUNTRIES } from '../src/lib/globalLocations';
 import { useToast } from './ui/ToastProvider';
 import type {
   AdminAuditLog,
   AiConfigSettings,
+  AnalyticsDateRange,
   AnalyticsSummaryReport,
+  BackupManifestReport,
   CircleCommunity,
   JobExecutionRecord,
   JobName,
@@ -82,6 +95,11 @@ import type {
   UserProfile,
   UserReport,
   VerificationRequest,
+  HashtagRecord,
+  PendoStory,
+  SocialEvent,
+  SocialPost,
+  SocialReport,
 } from '../types';
 import {
   CANONICAL_URLS,
@@ -105,6 +123,7 @@ type AdminTab =
   | 'APP_STORES'
   | 'CHECKLIST'
   | 'MODERATION'
+  | 'SOCIAL_MOD'
   | 'USERS_VERIF'
   | 'CIRCLES_SYSTEM'
   | 'ANALYTICS'
@@ -340,12 +359,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [decidingId, setDecidingId] = useState<string | null>(null);
 
   const [analyticsPeriod, setAnalyticsPeriod] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
+  const [analyticsDateRange, setAnalyticsDateRange] = useState<AnalyticsDateRange>('30d');
+  const [analyticsCountry, setAnalyticsCountry] = useState<string>('ALL');
   const [analyticsDateFilter, setAnalyticsDateFilter] = useState('');
   const [analyticsReport, setAnalyticsReport] = useState<AnalyticsSummaryReport | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
   const [healthReport, setHealthReport] = useState<SystemHealthReport | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
+  const [backupManifest, setBackupManifest] = useState<BackupManifestReport | null>(null);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
   const [aiConfig, setAiConfig] = useState<AiConfigSettings | null>(null);
   const [aiMetrics, setAiMetrics] = useState<AnalyticsSummaryReport['aiMetrics'] | null>(null);
   const [savingAiConfig, setSavingAiConfig] = useState(false);
@@ -354,6 +377,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [runningJobName, setRunningJobName] = useState<JobName | null>(null);
   const [notificationDeliveries, setNotificationDeliveries] = useState<NotificationDeliveryRecord[]>([]);
   const [retryingDeliveries, setRetryingDeliveries] = useState(false);
+
+  // Stage 6 Social Moderation State
+  const [socialModLoading, setSocialModLoading] = useState(false);
+  const [socialReports, setSocialReports] = useState<SocialReport[]>([]);
+  const [socialRecentPosts, setSocialRecentPosts] = useState<SocialPost[]>([]);
+  const [socialRecentStories, setSocialRecentStories] = useState<PendoStory[]>([]);
+  const [socialRecentEvents, setSocialRecentEvents] = useState<SocialEvent[]>([]);
+  const [socialHashtags, setSocialHashtags] = useState<HashtagRecord[]>([]);
+  const [socialCounts, setSocialCounts] = useState({
+    posts: 0,
+    stories: 0,
+    events: 0,
+    follows: 0,
+    openReports: 0,
+  });
+  const [socialActionId, setSocialActionId] = useState<string | null>(null);
+  const [socialModNote, setSocialModNote] = useState<Record<string, string>>({});
 
   const sitemapXml = useMemo(() => generateSitemapXml(), []);
   const sitemapIndexXml = useMemo(() => generateSitemapIndexXml(), []);
@@ -592,10 +632,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const loadAnalyticsTab = async (period: 'DAILY' | 'WEEKLY' | 'MONTHLY' = analyticsPeriod) => {
+  const loadAnalyticsTab = async (
+    period: 'DAILY' | 'WEEKLY' | 'MONTHLY' = analyticsPeriod,
+    dateRange: AnalyticsDateRange = analyticsDateRange,
+    country: string = analyticsCountry
+  ) => {
     setAnalyticsLoading(true);
     try {
-      const report = await fetchAdminAnalyticsSummary(period);
+      const report = await fetchAdminAnalyticsSummary(period, dateRange, country);
       setAnalyticsReport(report);
     } catch (err: any) {
       toast.error(err?.message || 'Unable to load server analytics summary.');
@@ -607,12 +651,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const loadAutomationAndHealthTab = async () => {
     setHealthLoading(true);
     try {
-      const [health, aiState, jobsState, deliveries, ctrl] = await Promise.all([
+      const [health, aiState, jobsState, deliveries, ctrl, manifest] = await Promise.all([
         fetchAdminHealthReport().catch(() => null),
         fetchAdminAiMetricsAndConfig().catch(() => null),
         fetchAdminJobsState().catch(() => null),
         fetchAdminNotificationDeliveries().catch(() => [] as NotificationDeliveryRecord[]),
         fetchAdminControlCenterData().catch(() => null),
+        fetchAdminBackupManifest().catch(() => null),
       ]);
       if (health) setHealthReport(health);
       if (aiState) {
@@ -625,8 +670,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
       setNotificationDeliveries(deliveries);
       if (ctrl) setSystemErrors(ctrl.systemErrors);
+      if (manifest) setBackupManifest(manifest);
     } finally {
       setHealthLoading(false);
+    }
+  };
+
+  const handleDownloadBackupManifest = async () => {
+    setDownloadingBackup(true);
+    try {
+      const manifest = await fetchAdminBackupManifest();
+      setBackupManifest(manifest);
+      const blob = new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `pendo-backup-manifest-${manifest.migrationVersion}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast.success('Backup & schema manifest downloaded (zero secrets included).');
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to download backup manifest.');
+    } finally {
+      setDownloadingBackup(false);
     }
   };
 
@@ -665,10 +733,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const loadSocialModerationTab = async () => {
+    setSocialModLoading(true);
+    try {
+      const overview = await fetchSocialModerationOverview();
+      setSocialReports(overview.reports);
+      setSocialRecentPosts(overview.recentPosts);
+      setSocialRecentStories(overview.recentStories);
+      setSocialRecentEvents(overview.recentEvents);
+      setSocialHashtags(overview.hashtags);
+      setSocialCounts(overview.counts);
+    } catch (err: any) {
+      toast.error(err?.message || 'Unable to load social moderation overview.');
+    } finally {
+      setSocialModLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!isAuthorized) return;
     if (activeTab === 'MODERATION') {
       loadModerationQueue();
+    } else if (activeTab === 'SOCIAL_MOD') {
+      loadSocialModerationTab();
     } else if (activeTab === 'USERS_VERIF' || activeTab === 'CIRCLES_SYSTEM') {
       loadControlCenter();
     } else if (activeTab === 'ANALYTICS') {
@@ -1190,6 +1277,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <HeartPulse size={15} />
               <span>AI, Jobs &amp; Health</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('SOCIAL_MOD')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs font-extrabold flex items-center gap-2 border cursor-pointer transition-colors ${
+                activeTab === 'SOCIAL_MOD'
+                  ? 'bg-rose-700 text-white border-rose-700'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              <Flag size={15} />
+              <span>Social &amp; Content</span>
             </button>
           </div>
 
@@ -2709,7 +2808,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div>
                 <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
                   <BarChart3 size={16} className="text-sky-600" />
-                  Platform Growth, Engagement, AI Cost &amp; Safety Analytics
+                  Platform Growth, Global Reach, AI Cost &amp; Safety Analytics
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Computed from real Firestore &amp; server metrics without fabricated totals.
@@ -2722,7 +2821,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="button"
                     onClick={() => {
                       setAnalyticsPeriod(period);
-                      loadAnalyticsTab(period);
+                      loadAnalyticsTab(period, analyticsDateRange, analyticsCountry);
                     }}
                     className={`min-h-[38px] px-3 rounded-lg text-xs font-extrabold cursor-pointer ${
                       analyticsPeriod === period
@@ -2733,9 +2832,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {period}
                   </button>
                 ))}
+                <label className="sr-only" htmlFor="admin-analytics-range">Date Range</label>
+                <select
+                  id="admin-analytics-range"
+                  value={analyticsDateRange}
+                  onChange={(e) => {
+                    const nextRange = e.target.value as AnalyticsDateRange;
+                    setAnalyticsDateRange(nextRange);
+                    loadAnalyticsTab(analyticsPeriod, nextRange, analyticsCountry);
+                  }}
+                  className="min-h-[38px] px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800"
+                >
+                  <option value="7d">Last 7 Days</option>
+                  <option value="30d">Last 30 Days</option>
+                  <option value="90d">Last 90 Days</option>
+                </select>
+                <label className="sr-only" htmlFor="admin-analytics-country">Filter Country</label>
+                <select
+                  id="admin-analytics-country"
+                  value={analyticsCountry}
+                  onChange={(e) => {
+                    const nextCountry = e.target.value;
+                    setAnalyticsCountry(nextCountry);
+                    loadAnalyticsTab(analyticsPeriod, analyticsDateRange, nextCountry);
+                  }}
+                  className="min-h-[38px] px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800"
+                >
+                  <option value="ALL">All Countries</option>
+                  {GLOBAL_COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.name}>{c.name}</option>
+                  ))}
+                </select>
                 <button
                   type="button"
-                  onClick={() => downloadAdminAnalyticsCsv(analyticsPeriod).catch((e) => toast.error(e.message))}
+                  onClick={() =>
+                    downloadAdminAnalyticsCsv(
+                      analyticsPeriod,
+                      analyticsDateRange,
+                      analyticsCountry
+                    ).catch((e) => toast.error(e.message))
+                  }
                   className="min-h-[38px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download size={14} />
@@ -2750,12 +2886,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             ) : analyticsReport ? (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                   <div className="bg-white border border-slate-200 rounded-xl p-3.5">
                     <p className="text-[10px] font-bold text-slate-500 uppercase">Total / Verified Users</p>
                     <p className="text-2xl font-black font-mono text-slate-900 mt-1">
                       {analyticsReport.latest.totalUsers}{' '}
                       <span className="text-sm text-emerald-700">/ {analyticsReport.latest.verifiedUsers}</span>
+                    </p>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-xl p-3.5">
+                    <p className="text-[10px] font-bold text-slate-500 uppercase">Profile Completion</p>
+                    <p className="text-2xl font-black font-mono text-indigo-700 mt-1">
+                      {analyticsReport.latest.avgCompletionPercent ?? 0}%{' '}
+                      <span className="text-xs text-slate-500 font-semibold">
+                        ({analyticsReport.latest.completedProfiles ?? 0} ≥80%)
+                      </span>
                     </p>
                   </div>
                   <div className="bg-white border border-slate-200 rounded-xl p-3.5">
@@ -2781,6 +2926,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* Country Breakdown Table */}
+                {analyticsReport.countryBreakdown && analyticsReport.countryBreakdown.length > 0 && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                      <Globe size={14} className="text-sky-600" />
+                      Active Members by Country ({analyticsReport.countryBreakdown.length})
+                    </h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                      {analyticsReport.countryBreakdown.map((item) => (
+                        <div key={item.country} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800 truncate">{item.country}</span>
+                          <span className="text-xs font-mono font-bold text-slate-900 shrink-0">
+                            {item.users} <span className="text-[10px] text-emerald-700">({item.verified}✓)</span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Visual Progress Breakdown Bars */}
                 <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
@@ -2823,7 +2988,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                      Daily Snapshots ({analyticsReport.snapshots.length})
+                      Daily Snapshots ({analyticsReport.snapshots.length}) · {analyticsReport.countryFilter || 'ALL'} ({analyticsReport.dateRange || '30d'})
                     </h3>
                     <input
                       type="text"
@@ -3147,6 +3312,263 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Backup & Disaster Recovery Readiness */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <Database size={14} className="text-emerald-600" />
+                    Backup &amp; Disaster Recovery Readiness
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Schema migration <span className="font-mono font-bold">{backupManifest?.migrationVersion || 'stage5-v5.0.0'}</span> · Runbook: <span className="font-mono">docs/BACKUP_AND_DISASTER_RECOVERY.md</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={downloadingBackup}
+                  onClick={handleDownloadBackupManifest}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download size={14} />
+                  <span>{downloadingBackup ? 'Exporting...' : 'Download Backup Manifest (JSON)'}</span>
+                </button>
+              </div>
+              {backupManifest && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Project / Database</p>
+                    <p className="font-mono font-bold text-slate-900 truncate mt-0.5">{backupManifest.projectId}</p>
+                    <p className="font-mono text-[10px] text-slate-500 truncate">{backupManifest.databaseId}</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Protected Collections</p>
+                    <p className="font-mono font-bold text-emerald-700 mt-0.5">{backupManifest.collectionsCount} collections tracked</p>
+                    <p className="text-[10px] text-slate-500">Excludes API keys &amp; secrets</p>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    <p className="text-[10px] font-bold uppercase text-slate-500">Safeguards</p>
+                    <p className="text-[11px] font-bold text-slate-800 mt-0.5">
+                      PITR Recommended · Rules Verified
+                    </p>
+                    <p className="font-mono text-[10px] text-slate-500">{backupManifest.safeguards.rulesTestSuite}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 9: STAGE 6 SOCIAL & CONTENT MODERATION */}
+        {activeTab === 'SOCIAL_MOD' && (
+          <section className="space-y-5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Flag size={16} className="text-rose-600" />
+                  Social Feed, Stories, Events &amp; Hashtags Moderation
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Real counts from Firestore. Review member reports and remove violating public content or tags.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={loadSocialModerationTab}
+                disabled={socialModLoading}
+                className="min-h-[40px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={socialModLoading ? 'animate-spin' : ''} />
+                <span>{socialModLoading ? 'Refreshing...' : 'Refresh Social Metrics'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {[
+                { label: 'Recent Posts', value: socialCounts.posts },
+                { label: 'Active Stories', value: socialCounts.stories },
+                { label: 'Upcoming Events', value: socialCounts.events },
+                { label: 'Follows Graph', value: socialCounts.follows },
+                { label: 'Open Reports', value: socialCounts.openReports },
+              ].map((stat) => (
+                <div key={stat.label} className="bg-white border border-slate-200 rounded-xl p-3.5">
+                  <p className="text-[11px] font-bold text-slate-500">{stat.label}</p>
+                  <p className="text-xl font-black font-mono text-slate-900 mt-0.5">{stat.value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                  Social Content Reports ({socialReports.length})
+                </h3>
+                {socialReports.length === 0 ? (
+                  <p className="text-xs text-slate-500 bg-slate-50 border border-slate-100 rounded-xl p-4">
+                    No social reports queued right now.
+                  </p>
+                ) : (
+                  <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+                    {socialReports.map((rep) => (
+                      <div key={rep.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2 bg-slate-50/70">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {rep.targetType} · {rep.reason.replace(/_/g, ' ')}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                              rep.status === 'OPEN'
+                                ? 'bg-rose-100 text-rose-800'
+                                : rep.status === 'RESOLVED_REMOVED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {rep.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          Reporter: <strong>{rep.reporterName}</strong> · {new Date(rep.createdAt).toLocaleString()}
+                        </p>
+                        {rep.targetExcerpt && (
+                          <p className="text-xs text-slate-800 bg-white border border-slate-200 rounded-lg p-2.5">
+                            “{rep.targetExcerpt}”
+                          </p>
+                        )}
+                        <p className="text-[11px] text-slate-700">{rep.details}</p>
+                        {rep.status === 'OPEN' && (
+                          <div className="space-y-2 pt-1">
+                            <input
+                              type="text"
+                              value={socialModNote[rep.id] || ''}
+                              onChange={(e) => setSocialModNote((prev) => ({ ...prev, [rep.id]: e.target.value }))}
+                              placeholder="Moderation audit note..."
+                              className="w-full min-h-[34px] px-2.5 bg-white border border-slate-200 rounded-lg text-xs"
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={socialActionId === rep.id}
+                                onClick={async () => {
+                                  setSocialActionId(rep.id);
+                                  try {
+                                    await resolveSocialReportAndModerateTarget({
+                                      report: rep,
+                                      action: 'REMOVE_CONTENT',
+                                      adminUid: authUser?.uid || 'admin',
+                                      adminEmail: authUser?.email || ADMIN_EMAIL,
+                                      note: socialModNote[rep.id] || 'Removed by Trust & Safety moderation',
+                                    });
+                                    setSocialReports((prev) =>
+                                      prev.map((r) => (r.id === rep.id ? { ...r, status: 'RESOLVED_REMOVED' } : r))
+                                    );
+                                    toast.success('Content removed and report resolved.');
+                                  } catch (err: any) {
+                                    toast.error(err?.message || 'Action failed.');
+                                  } finally {
+                                    setSocialActionId(null);
+                                  }
+                                }}
+                                className="min-h-[34px] px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                              >
+                                Remove Content
+                              </button>
+                              <button
+                                type="button"
+                                disabled={socialActionId === rep.id}
+                                onClick={async () => {
+                                  setSocialActionId(rep.id);
+                                  try {
+                                    await resolveSocialReportAndModerateTarget({
+                                      report: rep,
+                                      action: 'DISMISS',
+                                      adminUid: authUser?.uid || 'admin',
+                                      adminEmail: authUser?.email || ADMIN_EMAIL,
+                                      note: socialModNote[rep.id] || 'Dismissed after review',
+                                    });
+                                    setSocialReports((prev) =>
+                                      prev.map((r) => (r.id === rep.id ? { ...r, status: 'DISMISSED' } : r))
+                                    );
+                                    toast.success('Report dismissed.');
+                                  } catch (err: any) {
+                                    toast.error(err?.message || 'Action failed.');
+                                  } finally {
+                                    setSocialActionId(null);
+                                  }
+                                }}
+                                className="min-h-[34px] px-3 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <Hash size={14} className="text-rose-600" />
+                    Trending Hashtags Moderation ({socialHashtags.length})
+                  </h3>
+                  {socialHashtags.length === 0 ? (
+                    <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-4">No active hashtags indexed yet.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                      {socialHashtags.map((tag) => (
+                        <div key={tag.tag} className="py-2 flex items-center justify-between gap-2 text-xs">
+                          <div>
+                            <span className="font-bold text-slate-900">{tag.displayTag}</span>
+                            <span className="ml-2 text-[11px] text-slate-500">{tag.postsCount} posts</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await adminDeleteHashtag(
+                                  tag.tag,
+                                  authUser?.uid || 'admin',
+                                  authUser?.email || ADMIN_EMAIL
+                                );
+                                setSocialHashtags((prev) => prev.filter((t) => t.tag !== tag.tag));
+                                toast.success(`Removed ${tag.displayTag}`);
+                              } catch (err: any) {
+                                toast.error(err?.message || 'Unable to remove hashtag.');
+                              }
+                            }}
+                            className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 size={12} />
+                            <span>Remove Tag</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-2.5">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                    Recent Public Posts &amp; Events Snapshot
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    Posts loaded: <strong>{socialRecentPosts.length}</strong> · Stories loaded: <strong>{socialRecentStories.length}</strong> · Events loaded: <strong>{socialRecentEvents.length}</strong>
+                  </p>
+                  {socialRecentPosts.slice(0, 4).map((p) => (
+                    <div key={p.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                      <span className="font-bold text-slate-900">{p.authorName}</span>
+                      <span className="ml-2 text-[10px] text-slate-500">{p.visibility}{p.removed ? ' (Removed)' : ''}</span>
+                      <p className="text-[11px] text-slate-700 truncate mt-0.5">{p.content}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </section>
         )}

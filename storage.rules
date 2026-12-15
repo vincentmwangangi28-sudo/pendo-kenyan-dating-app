@@ -22,6 +22,19 @@ service firebase.storage {
         request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
 
+    function isSafeSocialImageUpload() {
+      return request.resource != null &&
+        request.resource.size <= 8 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isSafeStoryMediaUpload() {
+      return request.resource != null && (
+        (request.resource.size <= 8 * 1024 * 1024 && request.resource.contentType.matches('image/(jpeg|png|webp)')) ||
+        (request.resource.size <= 15 * 1024 * 1024 && request.resource.contentType.matches('video/(mp4|webm)'))
+      );
+    }
+
     // Public member profile images stored via Firebase Storage
     match /profiles/{userId}/{fileName} {
       allow read: if isSignedIn();
@@ -34,6 +47,41 @@ service firebase.storage {
       allow read: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
       allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeImageUpload());
       allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+
+    // Stage 6 Social Post Media
+    match /posts/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeSocialImageUpload());
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+
+    // Stage 6 Ephemeral 24h Stories Media (Photo <= 8MB or Video MP4/WebM <= 15MB)
+    match /stories/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeStoryMediaUpload());
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+
+    // Stage 6 Member Photo Albums
+    match /albums/{userId}/{albumId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeSocialImageUpload());
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+
+    // Stage 6 Event Cover Media
+    match /events/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId && (request.resource == null || isSafeSocialImageUpload());
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isVincentAdmin());
+    }
+
+    // Stage 6 Community Circle Gallery Media
+    match /circles/{circleId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && (request.resource == null || isSafeSocialImageUpload());
+      allow delete: if isSignedIn() && isVincentAdmin();
     }
   }
 }

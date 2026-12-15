@@ -1,8 +1,11 @@
 import { loadFirebase } from './firebaseLoader';
 import { ADMIN_EMAIL } from '../src/lib/adminAuth';
+import { fetchWithTimeoutAndRetry } from '../src/lib/resilience';
 import type {
   AiConfigSettings,
+  AnalyticsDateRange,
   AnalyticsSummaryReport,
+  BackupManifestReport,
   JobExecutionRecord,
   JobName,
   ModerationAdvisoryResult,
@@ -41,11 +44,15 @@ export async function callPendoAiChat(params: {
   userContext?: Record<string, unknown>;
 }): Promise<PendoAiChatResponse> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/pendo-chat', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(params),
-  });
+  const res = await fetchWithTimeoutAndRetry(
+    '/api/ai/pendo-chat',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(params),
+    },
+    { timeoutMs: 14000, retries: 1 }
+  );
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || `Pendo AI returned HTTP ${res.status}`);
@@ -59,11 +66,15 @@ export async function callProfileAiAssist(params: {
   profile: Partial<UserProfile>;
 }): Promise<ProfileAssistResult> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/profile-assist', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(params),
-  });
+  const res = await fetchWithTimeoutAndRetry(
+    '/api/ai/profile-assist',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(params),
+    },
+    { timeoutMs: 14000, retries: 1 }
+  );
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data?.error || `Profile AI Assist returned HTTP ${res.status}`);
@@ -79,11 +90,15 @@ export async function screenPublicContentAdvisory(params: {
   text: string;
 }): Promise<ModerationAdvisoryResult> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/moderate', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ sourceType: params.sourceType, text: params.text }),
-  });
+  const res = await fetchWithTimeoutAndRetry(
+    '/api/ai/moderate',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sourceType: params.sourceType, text: params.text }),
+    },
+    { timeoutMs: 12000, retries: 1 }
+  );
   const advisory = (await res.json()) as ModerationAdvisoryResult & { error?: string };
   if (!res.ok) {
     throw new Error(advisory?.error || `Moderation check failed (${res.status})`);
@@ -283,18 +298,34 @@ export async function decideModerationAppeal(params: {
 }
 
 export async function fetchAdminAnalyticsSummary(
-  period: 'DAILY' | 'WEEKLY' | 'MONTHLY'
+  period: 'DAILY' | 'WEEKLY' | 'MONTHLY',
+  dateRange: AnalyticsDateRange = '30d',
+  country = 'ALL'
 ): Promise<AnalyticsSummaryReport> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`/api/analytics/summary?period=${period}`, { headers });
+  const qs = new URLSearchParams({
+    period,
+    dateRange,
+    country: country || 'ALL',
+  });
+  const res = await fetchWithTimeoutAndRetry(`/api/analytics/summary?${qs.toString()}`, { headers });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || `Analytics HTTP ${res.status}`);
   return data as AnalyticsSummaryReport;
 }
 
-export async function downloadAdminAnalyticsCsv(period: 'DAILY' | 'WEEKLY' | 'MONTHLY'): Promise<void> {
+export async function downloadAdminAnalyticsCsv(
+  period: 'DAILY' | 'WEEKLY' | 'MONTHLY',
+  dateRange: AnalyticsDateRange = '30d',
+  country = 'ALL'
+): Promise<void> {
   const headers = await getAuthHeaders();
-  const res = await fetch(`/api/analytics/export.csv?period=${period}`, { headers });
+  const qs = new URLSearchParams({
+    period,
+    dateRange,
+    country: country || 'ALL',
+  });
+  const res = await fetchWithTimeoutAndRetry(`/api/analytics/export.csv?${qs.toString()}`, { headers });
   if (!res.ok) throw new Error(`Failed to export CSV (${res.status})`);
   const csvText = await res.text();
   const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
@@ -310,10 +341,18 @@ export async function downloadAdminAnalyticsCsv(period: 'DAILY' | 'WEEKLY' | 'MO
 
 export async function fetchAdminHealthReport(): Promise<SystemHealthReport> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/health/detailed', { headers });
+  const res = await fetchWithTimeoutAndRetry('/api/health/detailed', { headers });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || `Health probe HTTP ${res.status}`);
   return data as SystemHealthReport;
+}
+
+export async function fetchAdminBackupManifest(): Promise<BackupManifestReport> {
+  const headers = await getAuthHeaders();
+  const res = await fetchWithTimeoutAndRetry('/api/admin/backup-manifest', { headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error || `Backup manifest HTTP ${res.status}`);
+  return data as BackupManifestReport;
 }
 
 export async function fetchAdminAiMetricsAndConfig(): Promise<{
@@ -321,7 +360,7 @@ export async function fetchAdminAiMetricsAndConfig(): Promise<{
   metrics: AnalyticsSummaryReport['aiMetrics'];
 }> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/metrics', { headers });
+  const res = await fetchWithTimeoutAndRetry('/api/ai/metrics', { headers });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || `AI metrics HTTP ${res.status}`);
   return data;
@@ -329,7 +368,7 @@ export async function fetchAdminAiMetricsAndConfig(): Promise<{
 
 export async function saveAdminAiConfig(patch: Partial<AiConfigSettings>): Promise<AiConfigSettings> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/ai/config', {
+  const res = await fetchWithTimeoutAndRetry('/api/ai/config', {
     method: 'POST',
     headers,
     body: JSON.stringify(patch),
@@ -344,7 +383,7 @@ export async function fetchAdminJobsState(): Promise<{
   executions: JobExecutionRecord[];
 }> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/jobs', { headers });
+  const res = await fetchWithTimeoutAndRetry('/api/jobs', { headers });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || `Jobs HTTP ${res.status}`);
   return data;

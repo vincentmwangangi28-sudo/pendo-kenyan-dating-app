@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion } from 'motion/react';
 import { MatchProfile, RankedMatchProfile, RecommendationWeights, UserProfile, HangoutSpot } from '../types';
-import { X, Heart, MapPin, Info, Sparkles, Loader2, SlidersHorizontal, Check, Volume2, Zap, ShieldCheck, MessageSquarePlus, Map as MapIcon, Users, Moon, Flame, Share2, RotateCcw, Globe, UserCheck, Sliders } from 'lucide-react';
+import { X, Heart, MapPin, Info, Sparkles, Loader2, SlidersHorizontal, Check, Volume2, Zap, ShieldCheck, MessageSquarePlus, Map as MapIcon, Users, Moon, Flame, Share2, RotateCcw, Globe, UserCheck, Sliders, Search } from 'lucide-react';
 import { analyzeCompatibility, generateSpeech, generateHoroscope } from '../services/geminiService';
 import { INTERESTS_LIST } from './ProfileSetup';
 import { KENYAN_VIBE_CIRCLES } from '../src/lib/seoRoutes';
@@ -10,6 +10,14 @@ import { VibeHeatmap } from './VibeHeatmap';
 import { SafeAvatar } from './ui/SafeAvatar';
 import { decodeGeminiSpeechToAudioBuffer } from '../services/mediaUtils';
 import { useToast } from './ui/ToastProvider';
+import { useLanguage } from '../src/contexts/LanguageContext';
+import {
+  GLOBAL_COUNTRIES,
+  GLOBAL_LANGUAGES,
+  CONNECTION_INTENTS,
+  inferCountryFromCity,
+  getCitiesForCountry,
+} from '../src/lib/globalLocations';
 import {
   DEFAULT_RECOMMENDATION_WEIGHTS,
   clearSeenCooldowns,
@@ -36,11 +44,27 @@ interface DiscoveryProps {
   onOpenAlikaModal?: () => void;
   onReportBlockUser?: (match: MatchProfile) => void;
   onSaveRecommendationWeights?: (weights: RecommendationWeights) => void;
+  onOpenPublicProfile?: (uid: string) => void;
 }
 
 export type GenderPreference = 'ALL' | 'Female' | 'Male' | 'Non-binary';
 
-const DISCOVERY_LANGUAGES = ['All', 'English', 'Swahili', 'Sheng', 'Kikuyu', 'Luo', 'Kamba', 'Kalenjin', 'Luhya', 'Kisii'];
+const DISCOVERY_LANGUAGES = Array.from(
+  new Set([
+    'All',
+    'English',
+    'Kiswahili',
+    'Swahili',
+    'Sheng',
+    'Kikuyu',
+    'Luo',
+    'Kamba',
+    'Kalenjin',
+    'Luhya',
+    'Kisii',
+    ...GLOBAL_LANGUAGES,
+  ])
+);
 
 interface FilterState {
   minAge: number;
@@ -49,6 +73,7 @@ interface FilterState {
   genderPreference: GenderPreference;
   interests: string[];
   language: string;
+  connectionIntent: string;
   verifiedOnly: boolean;
 }
 
@@ -81,8 +106,9 @@ const normalizeProfileGender = (gender?: string): 'Female' | 'Male' | 'Non-binar
   return 'Other';
 };
 
-export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hangoutSpots = [], initialCity, initialVibe, likedIds = [], hasMoreProfiles = false, isLoadingProfiles = false, onLoadMore, onLike, onUnlike, onPass, onBoost, onOpenAlikaModal, onReportBlockUser, onSaveRecommendationWeights }) => {
+export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hangoutSpots = [], initialCity, initialVibe, likedIds = [], hasMoreProfiles = false, isLoadingProfiles = false, onLoadMore, onLike, onUnlike, onPass, onBoost, onOpenAlikaModal, onReportBlockUser, onSaveRecommendationWeights, onOpenPublicProfile }) => {
   const toast = useToast();
+  const { t } = useLanguage();
   const [viewMode, setViewMode] = useState<'cards' | 'map' | 'heatmap'>('cards');
   const [selectedSpot, setSelectedSpot] = useState<HangoutSpot | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -94,8 +120,10 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
   const [seenCooldownMap, setSeenCooldownMap] = useState<Record<string, number>>(() =>
     loadSeenCooldownMap()
   );
-  const [selectedCity, setSelectedCity] = useState<string>(initialCity || 'All Kenya');
+  const [selectedCountry, setSelectedCountry] = useState<string>('All Countries');
+  const [selectedCity, setSelectedCity] = useState<string>(initialCity || 'All Locations');
   const [selectedVibe, setSelectedVibe] = useState<string>(initialVibe || 'All Vibes');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [showInfo, setShowInfo] = useState(false);
   const [vibeCheck, setVibeCheck] = useState<string | null>(null);
   const [loadingVibe, setLoadingVibe] = useState(false);
@@ -117,6 +145,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
     genderPreference: mapLookingForToGenderPreference(userProfile.lookingFor),
     interests: [],
     language: 'All',
+    connectionIntent: 'All',
     verifiedOnly: false,
   }));
   const [minAgeDraft, setMinAgeDraft] = useState<string>(String(DEFAULT_MIN_AGE));
@@ -154,20 +183,24 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
     }));
   }, [userProfile.lookingFor]);
 
-  // Close mobile sidebar on Escape
+  // Close overlays / modals on Escape
   useEffect(() => {
-    if (!showMobileSidebar) return;
+    if (!showMobileSidebar && !detailMatch && !showBoostModal) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowMobileSidebar(false);
+      if (e.key === 'Escape') {
+        if (detailMatch) setDetailMatch(null);
+        else if (showBoostModal) setShowBoostModal(false);
+        else if (showMobileSidebar) setShowMobileSidebar(false);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showMobileSidebar]);
+  }, [showMobileSidebar, detailMatch, showBoostModal]);
 
-  // Reset index when city or vibe filter changes
+  // Reset index when global location, vibe, or search changes
   useEffect(() => {
     setCurrentIndex(0);
-  }, [selectedCity, selectedVibe]);
+  }, [selectedCountry, selectedCity, selectedVibe, searchQuery]);
   
   // Timer for Boost
   useEffect(() => {
@@ -193,18 +226,32 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
     if (filters.maxDistance !== DEFAULT_MAX_DISTANCE) count += 1;
     if (filters.interests.length > 0) count += 1;
     if (filters.language !== 'All') count += 1;
+    if (filters.connectionIntent !== 'All') count += 1;
     if (filters.verifiedOnly) count += 1;
+    if (selectedCountry !== 'All Countries') count += 1;
+    if (searchQuery.trim().length > 0) count += 1;
     return count;
-  }, [filters]);
+  }, [filters, selectedCountry, searchQuery]);
 
   // Filtering Logic + Explainable Smart Ranking
   const baseFilteredMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return matches.filter(match => {
-      // City Filter
-      if (selectedCity !== 'All Kenya') {
+      const matchCountry = inferCountryFromCity(match.location, match.country);
+
+      // Country Filter
+      if (selectedCountry !== 'All Countries') {
+        if (matchCountry.toLowerCase() !== selectedCountry.toLowerCase()) {
+          return false;
+        }
+      }
+
+      // City / Location Filter
+      if (selectedCity !== 'All Locations' && selectedCity !== 'All Kenya') {
         const matchLocation = (match.location || '').toLowerCase();
+        const matchNeighborhood = (match.neighborhood || '').toLowerCase();
         const targetCity = selectedCity.toLowerCase();
-        if (!matchLocation.includes(targetCity)) return false;
+        if (!matchLocation.includes(targetCity) && !matchNeighborhood.includes(targetCity)) return false;
       }
 
       // Kenyan Vibe Circle Filter
@@ -212,6 +259,32 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
         if ((match.vibeCircle || '').toLowerCase() !== selectedVibe.toLowerCase()) {
           return false;
         }
+      }
+
+      // Connection Intent Filter
+      if (filters.connectionIntent !== 'All') {
+        const intent = (match.connectionIntent || match.vibeCircle || '').toLowerCase();
+        if (!intent.includes(filters.connectionIntent.toLowerCase())) {
+          return false;
+        }
+      }
+
+      // Search Query Filter
+      if (q) {
+        const haystack = [
+          match.name,
+          match.bio,
+          match.location,
+          matchCountry,
+          match.neighborhood || '',
+          match.vibeCircle || '',
+          match.connectionIntent || '',
+          ...(match.interests || []),
+          ...(match.languages || []),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
       }
 
       // Gender Preference Filter
@@ -224,10 +297,15 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
       // Verified Only Filter
       if (filters.verifiedOnly && !match.isVerified) return false;
 
-      // Language Filter
+      // Language Filter (supports Swahili <-> Kiswahili equivalence)
       if (filters.language !== 'All') {
         const langs = (match.languages || []).map((l) => l.toLowerCase());
-        if (!langs.includes(filters.language.toLowerCase())) return false;
+        const targetLang = filters.language.toLowerCase();
+        const isSwahili = targetLang === 'kiswahili' || targetLang === 'swahili';
+        const matchedLang = isSwahili
+          ? langs.includes('kiswahili') || langs.includes('swahili')
+          : langs.includes(targetLang);
+        if (!matchedLang) return false;
       }
 
       // Age Filter
@@ -246,7 +324,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
       
       return true;
     });
-  }, [matches, filters, selectedCity, selectedVibe]);
+  }, [matches, filters, selectedCountry, selectedCity, selectedVibe, searchQuery]);
 
   const rankedEntries = useMemo<RankedMatchProfile[]>(() => {
     if (!smartRankEnabled) {
@@ -363,12 +441,15 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
       genderPreference: 'ALL',
       interests: [],
       language: 'All',
+      connectionIntent: 'All',
       verifiedOnly: false,
     });
     setMinAgeDraft(String(DEFAULT_MIN_AGE));
     setMaxAgeDraft(String(DEFAULT_MAX_AGE));
-    setSelectedCity('All Kenya');
+    setSelectedCountry('All Countries');
+    setSelectedCity('All Locations');
     setSelectedVibe('All Vibes');
+    setSearchQuery('');
   };
 
   const handleAction = (action: 'like' | 'pass') => {
@@ -512,7 +593,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
         </div>
 
         <div className="flex items-center gap-1.5">
-          {(activeFilterCount > 0 || selectedCity !== 'All Kenya' || selectedVibe !== 'All Vibes') && (
+          {(activeFilterCount > 0 || (selectedCity !== 'All Locations' && selectedCity !== 'All Kenya') || selectedVibe !== 'All Vibes') && (
             <button
               type="button"
               onClick={resetFilters}
@@ -538,6 +619,66 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
 
       {/* Scrollable Filter Sections */}
       <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+        {/* Global Search & Country Filter */}
+        <section aria-label="Global Discovery Search and Location" className="space-y-3">
+          <div>
+            <label htmlFor={isDrawer ? 'drawer-search' : 'sidebar-search'} className="block text-xs font-bold text-slate-700 mb-1">
+              Search Verified Profiles
+            </label>
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input
+                id={isDrawer ? 'drawer-search' : 'sidebar-search'}
+                type="search"
+                aria-label="Search profiles"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.discoverySearchPlaceholder}
+                className="w-full min-h-[40px] pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 outline-none focus:border-rose-500 focus:bg-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor={isDrawer ? 'drawer-country' : 'sidebar-country'} className="block text-xs font-bold text-slate-700 mb-1">
+              {t.discoveryCountryLabel}
+            </label>
+            <select
+              id={isDrawer ? 'drawer-country' : 'sidebar-country'}
+              aria-label={t.discoveryCountryLabel}
+              value={selectedCountry}
+              onChange={(e) => {
+                setSelectedCountry(e.target.value);
+                setSelectedCity('All Locations');
+              }}
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-rose-500"
+            >
+              <option value="All Countries">{t.discoveryAllCountries}</option>
+              {GLOBAL_COUNTRIES.map((c) => (
+                <option key={c.code} value={c.name}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+        </section>
+
+        {/* Connection Intent Filter */}
+        <section className="pt-4 border-t border-slate-100 space-y-2">
+          <label htmlFor={isDrawer ? 'drawer-intent' : 'sidebar-intent'} className="block text-sm font-bold text-slate-900">
+            {t.discoveryIntentLabel}
+          </label>
+          <select
+            id={isDrawer ? 'drawer-intent' : 'sidebar-intent'}
+            aria-label={t.discoveryIntentLabel}
+            value={filters.connectionIntent}
+            onChange={(e) => setFilters((prev) => ({ ...prev, connectionIntent: e.target.value }))}
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-rose-500"
+          >
+            <option value="All">All Intents</option>
+            {CONNECTION_INTENTS.map((intent) => (
+              <option key={intent} value={intent}>{intent}</option>
+            ))}
+          </select>
+        </section>
         {/* Gender Preferences */}
         <section aria-labelledby={isDrawer ? 'drawer-gender-heading' : 'sidebar-gender-heading'} className="space-y-2.5">
           <div className="flex items-center justify-between">
@@ -917,12 +1058,12 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
             <SlidersHorizontal size={28} className="text-slate-400" />
           </div>
           <h3 className="text-xl font-bold text-slate-900 mb-2">
-            {filteredMatches.length > 0 ? 'You have seen every match in this batch' : 'No matches found'}
+            {filteredMatches.length > 0 ? 'You have seen every match in this batch' : t.discoveryNoResultsTitle}
           </h3>
-          <p className="text-slate-500 text-sm mb-6 max-w-xs">
+          <p className="text-slate-600 text-sm mb-6 max-w-xs">
             {hasMoreProfiles
-              ? 'Load the next page of verified Kenyan profiles or widen your discovery filters.'
-              : 'Try widening your age range, language, or distance in the filter sidebar.'}
+              ? 'Load the next page of verified profiles or widen your discovery filters.'
+              : t.discoveryNoResultsBody}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
             {hasMoreProfiles && onLoadMore && (
@@ -941,7 +1082,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
               onClick={resetFilters}
               className="min-h-[44px] px-5 py-2.5 bg-slate-900 text-white rounded-xl font-semibold text-sm shadow-sm hover:bg-slate-800 transition-colors cursor-pointer"
             >
-              Reset Filters
+              {t.discoveryResetFilters}
             </button>
             <button 
               type="button"
@@ -1056,14 +1197,16 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                   </span>
                 )}
                 {currentMatch.voiceUrl && (
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" title="Voice Intro Available"></div>
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold" title="Voice Intro Available">
+                    Voice
+                  </span>
                 )}
               </h2>
               {/* Zero-Pill Metadata Discipline: Clean inline text separated by middle dots */}
               <div className="flex flex-wrap items-center text-rose-100/95 text-xs font-medium mt-1 pointer-events-none gap-1.5">
                 <span className="inline-flex items-center gap-1 font-semibold text-white">
                   <MapPin size={13} className="text-rose-400" />
-                  {currentMatch.location}
+                  {currentMatch.location}, {inferCountryFromCity(currentMatch.location, currentMatch.country)}
                 </span>
                 <span className="text-white/50">·</span>
                 <span>{currentMatch.distance} km away</span>
@@ -1329,24 +1472,30 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
           </div>
         </div>
 
-        {/* Kenyan City & Vibe Circle Quick Filter Bars */}
+        {/* Global City & Vibe Circle Quick Filter Bars */}
         {!showBoostModal && viewMode === 'cards' && (
           <div className="w-full max-w-md mx-auto mb-2 z-20 space-y-1.5 shrink-0 no-swipe">
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar px-0.5">
-              {['All Kenya', 'Nairobi', 'Mombasa', 'Kisumu', 'Nakuru', 'Eldoret', 'Thika', 'Diani', 'Diaspora'].map(city => (
-                <button
-                  key={city}
-                  type="button"
-                  onClick={() => setSelectedCity(city)}
-                  className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-sm cursor-pointer ${
-                    selectedCity === city
-                      ? 'bg-rose-600 text-white shadow-rose-200'
-                      : 'bg-white/95 text-slate-600 hover:bg-white hover:text-slate-900 border border-slate-200/80'
-                  }`}
-                >
-                  {city}
-                </button>
-              ))}
+              {(selectedCountry === 'All Countries'
+                ? ['All Locations', 'Nairobi', 'Mombasa', 'Kisumu', 'Nakuru', 'Eldoret', 'Thika', 'Diani', 'Diaspora']
+                : ['All Locations', ...getCitiesForCountry(selectedCountry)]
+              ).map(city => {
+                const isSelected = selectedCity === city || (city === 'All Locations' && selectedCity === 'All Kenya');
+                return (
+                  <button
+                    key={city}
+                    type="button"
+                    onClick={() => setSelectedCity(city)}
+                    className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition-all shadow-sm cursor-pointer ${
+                      isSelected
+                        ? 'bg-rose-600 text-white shadow-rose-200'
+                        : 'bg-white/95 text-slate-600 hover:bg-white hover:text-slate-900 border border-slate-200/80'
+                    }`}
+                  >
+                    {city}
+                  </button>
+                );
+              })}
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar px-0.5">
               {KENYAN_VIBE_CIRCLES.map(vibe => (
@@ -1392,7 +1541,12 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
 
         {/* Boost Modal */}
         {showBoostModal && (
-          <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 animate-fade-in no-swipe">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Boost Your Profile"
+            className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 animate-fade-in no-swipe"
+          >
             <div className="bg-white rounded-3xl p-6 text-center max-w-sm w-full relative animate-scale-up shadow-2xl">
               <button 
                 type="button"
@@ -1535,11 +1689,24 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                         )}
                       </div>
                       <p className="text-xs text-slate-600 mt-1">
-                        {detailMatch.location}{detailMatch.neighborhood ? ` · ${detailMatch.neighborhood}` : ''} · {detailMatch.lookingFor || 'Meaningful Connection'}
+                        {detailMatch.location}, {inferCountryFromCity(detailMatch.location, detailMatch.country)}
+                        {detailMatch.neighborhood ? ` · ${detailMatch.neighborhood}` : ''} · {detailMatch.connectionIntent || detailMatch.lookingFor || 'Meaningful Connection'}
                       </p>
                     </div>
 
                     <p className="text-sm text-slate-700 leading-relaxed">{detailMatch.bio}</p>
+
+                    {detailMatch.prompts && detailMatch.prompts.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Prompts</p>
+                        {detailMatch.prompts.map((p) => (
+                          <div key={p.question} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                            <p className="text-[11px] font-bold text-rose-700">{p.question}</p>
+                            <p className="text-xs text-slate-800 mt-0.5">{p.answer}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     {detailMatch.photoUrls && detailMatch.photoUrls.length > 1 && (
                       <div>
@@ -1550,6 +1717,7 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                               key={idx}
                               src={url}
                               name={`${detailMatch.name} photo ${idx + 1}`}
+                              loading="lazy"
                               className="w-full aspect-square rounded-xl object-cover border border-slate-200"
                             />
                           ))}
@@ -1571,7 +1739,20 @@ export const Discovery: React.FC<DiscoveryProps> = ({ userProfile, matches, hang
                       </div>
                     )}
 
-                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                      {onOpenPublicProfile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetId = detailMatch.id;
+                            setDetailMatch(null);
+                            onOpenPublicProfile(targetId);
+                          }}
+                          className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold cursor-pointer"
+                        >
+                          Social Profile &amp; Posts
+                        </button>
+                      )}
                       {onReportBlockUser && (
                         <button
                           type="button"

@@ -16,6 +16,11 @@ import {
   BoostTransaction,
   ZawadiTransaction,
   RecommendationWeights,
+  PendoStory,
+  SocialPost,
+  SocialEvent,
+  FollowRelation,
+  ConnectionRequestRecord,
 } from './types';
 import { GoogleAuthButton } from './components/GoogleAuthButton';
 import { AuthNotification } from './components/AuthNotification';
@@ -28,9 +33,13 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications';
 import { useToast } from './components/ui/ToastProvider';
 import { SafeAvatar } from './components/ui/SafeAvatar';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
+import { PwaUpdateBanner } from './components/PwaUpdateBanner';
+import { LanguageSelector, useLanguage } from './src/contexts/LanguageContext';
+import { inferCountryFromCity } from './src/lib/globalLocations';
 import type { LegalTab } from './components/LegalSupportModal';
 import type { AuthModalMode } from './components/AuthModal';
-import { Heart, MessageCircle, User as UserIcon, Flame, MapPin, Mic, Loader2, Video, Phone, Shield, CheckCircle2, ShieldCheck, Sparkles, Globe, Check, WifiOff, Share2, Bell, Users, Gauge, Zap, Lock, Settings, LifeBuoy, LayoutDashboard, LogIn, Ban, Bot } from 'lucide-react';
+import { Heart, MessageCircle, User as UserIcon, Flame, MapPin, Mic, Loader2, Video, Phone, Shield, CheckCircle2, ShieldCheck, Sparkles, Globe, Check, WifiOff, Share2, Bell, Users, Gauge, Zap, Lock, Settings, LifeBuoy, LayoutDashboard, LogIn, Ban, Bot, Newspaper, Calendar, Search, Plus, Camera, Image as ImageIcon, X, Network } from 'lucide-react';
 
 // Code-split heavy interactive modules for fast mobile FCP & 90+ Lighthouse Performance
 const Dashboard = lazy(() => import('./components/Dashboard').then(m => ({ default: m.Dashboard })));
@@ -54,6 +63,11 @@ const SettingsModal = lazy(() => import('./components/SettingsModal').then(m => 
 const LegalSupportModal = lazy(() => import('./components/LegalSupportModal').then(m => ({ default: m.LegalSupportModal })));
 const ReportBlockModal = lazy(() => import('./components/ReportBlockModal').then(m => ({ default: m.ReportBlockModal })));
 const PendoAiAssistant = lazy(() => import('./components/PendoAiAssistant').then(m => ({ default: m.PendoAiAssistant })));
+const SocialFeed = lazy(() => import('./components/SocialFeed').then(m => ({ default: m.SocialFeed })));
+const EventsHub = lazy(() => import('./components/EventsHub').then(m => ({ default: m.EventsHub })));
+const SearchAndTrendingView = lazy(() => import('./components/SearchAndTrendingView').then(m => ({ default: m.SearchAndTrendingView })));
+const PublicProfileView = lazy(() => import('./components/PublicProfileView').then(m => ({ default: m.PublicProfileView })));
+const ConnectionsModal = lazy(() => import('./components/ConnectionsModal').then(m => ({ default: m.ConnectionsModal })));
 import type { User } from 'firebase/auth';
 import { getOrCreateGuestUser, AppAuthUser } from './services/guestSession';
 import { loadFirebase, hasSyncFirebaseHint, hasIndexedDbFirebaseSession } from './services/firebaseLoader';
@@ -61,6 +75,7 @@ import { safeStorage } from './services/storage';
 import { googleAuthLogger } from './services/googleAuthLogger';
 
 const loadDataService = () => import('./services/pendoDataService');
+const loadSocialService = () => import('./services/socialService');
 
 // --- UTILS ---
 // Haversine formula to calculate distance in km
@@ -90,8 +105,11 @@ const MOCK_MATCHES: MatchProfile[] = ([
     name: 'Wanjiku',
     age: 24,
     gender: 'Female',
+    country: 'Kenya',
     location: 'Nairobi',
     neighborhood: 'Kilimani',
+    connectionIntent: 'Serious Relationship',
+    prompts: [{ question: 'My ideal Sunday afternoon looks like...', answer: 'A Karura hike followed by pour-over coffee and unhurried conversation.' }],
     zodiacSign: 'Leo',
     bio: 'Love hiking in Karura Forest and exploring new coffee spots in Westlands. Looking for someone adventurous and intentional!',
     interests: ['Hiking', 'Coffee', 'Traveling'],
@@ -237,8 +255,11 @@ const MOCK_MATCHES: MatchProfile[] = ([
     name: 'Kiprop',
     age: 29,
     gender: 'Male',
+    country: 'United Kingdom',
     location: 'Diaspora',
     neighborhood: 'London / Nairobi',
+    connectionIntent: 'Marriage',
+    prompts: [{ question: 'A city, meal, or tradition that always feels like home...', answer: 'Sunday nyama choma with family after flying into JKIA.' }],
     zodiacSign: 'Capricorn',
     bio: 'Kenyan software architect splitting time between London and Westlands. Ready to build something real with a fellow Kenyan soul.',
     interests: ['Tech', 'Traveling', 'Nyama Choma'],
@@ -1030,12 +1051,15 @@ const INITIAL_PROFILE: UserProfile = {
   name: '',
   age: 18,
   zodiacSign: '',
+  country: 'Kenya',
   location: 'Nairobi',
   bio: 'Just looking for meaningful connections.',
   interests: [],
   languages: [],
   gender: '',
   lookingFor: '',
+  preferredLanguage: 'en',
+  reminderFrequency: 'INSTANT',
   photoUrl: 'https://picsum.photos/seed/user/400/400',
   isVerified: false,
   trustScore: 45,
@@ -1171,6 +1195,7 @@ const KENYAN_CITY_DIRECTORY: Record<string, {
 };
 
 const App: React.FC = () => {
+  const { t, language, setLanguage } = useLanguage();
   const [view, setView] = useState<AppView>(AppView.LANDING);
   const [userProfile, setUserProfile] = useState<UserProfile>(INITIAL_PROFILE);
   const [matches, setMatches] = useState<MatchProfile[]>(MOCK_MATCHES);
@@ -1250,6 +1275,21 @@ const App: React.FC = () => {
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [activeSessionMembers, setActiveSessionMembers] = useState<CircleMembership[]>([]);
 
+  // Stage 6 Complete Social Network Ecosystem States
+  const [localFeedPosts, setLocalFeedPosts] = useState<SocialPost[]>([]);
+  const [stories, setStories] = useState<PendoStory[]>([]);
+  const [localEvents, setLocalEvents] = useState<SocialEvent[]>([]);
+  const [followers, setFollowers] = useState<FollowRelation[]>([]);
+  const [following, setFollowing] = useState<FollowRelation[]>([]);
+  const [connections, setConnections] = useState<ConnectionRequestRecord[]>([]);
+  const [mutedUserIds, setMutedUserIds] = useState<string[]>([]);
+  const [followedHashtags, setFollowedHashtags] = useState<string[]>([]);
+  const [selectedPublicProfileUid, setSelectedPublicProfileUid] = useState<string | null>(null);
+  const [activeFeedHashtag, setActiveFeedHashtag] = useState<string | null>(null);
+  const [isConnectionsModalOpen, setIsConnectionsModalOpen] = useState(false);
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const [profileSetupTab, setProfileSetupTab] = useState<'DETAILS' | 'ALBUMS' | 'SOCIAL_PRIVACY'>('DETAILS');
+
   const applySeoRouteMetadata = (route: SeoRouteConfig | null, fallbackCity?: string) => {
     const title = route
       ? route.title
@@ -1315,6 +1355,9 @@ const App: React.FC = () => {
     } else if (route.openView === 'VIBES' && authUser) {
       setView(AppView.VIBES);
     }
+    if (route?.path === '/sw') {
+      setLanguage('sw');
+    }
     applySeoRouteMetadata(route, route.city);
   };
 
@@ -1358,6 +1401,9 @@ const App: React.FC = () => {
         } else if (matchedRoute.openModal === 'AUNTIE_SHOSH') {
           setIsAuntieShoshOpen(true);
         }
+        if (matchedRoute.path === '/sw') {
+          setLanguage('sw');
+        }
         applySeoRouteMetadata(matchedRoute, matchedRoute.city);
         return;
       }
@@ -1380,10 +1426,10 @@ const App: React.FC = () => {
   useEffect(() => {
     const robotsMeta = document.querySelector('meta[name="robots"]');
     if (!robotsMeta) return;
-    if (view === AppView.ADMIN) {
-      robotsMeta.setAttribute('content', 'noindex, nofollow');
-    } else {
+    if (view === AppView.LANDING) {
       robotsMeta.setAttribute('content', 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
+    } else {
+      robotsMeta.setAttribute('content', 'noindex, nofollow');
     }
   }, [view]);
 
@@ -1454,7 +1500,10 @@ const App: React.FC = () => {
       if (savedProfile) {
         try {
           const parsed = JSON.parse(savedProfile);
-          if (mounted) setUserProfile(parsed);
+          if (mounted) {
+            setUserProfile(parsed);
+            if (parsed.preferredLanguage) setLanguage(parsed.preferredLanguage);
+          }
         } catch {}
       }
     };
@@ -1483,6 +1532,7 @@ const App: React.FC = () => {
                 const loadedProfile = profileDoc.data() as UserProfile;
                 const computedTrust = calculateTrustScore(loadedProfile).total;
                 setUserProfile({ ...loadedProfile, trustScore: loadedProfile.trustScore || computedTrust });
+                if (loadedProfile.preferredLanguage) setLanguage(loadedProfile.preferredLanguage);
                 setView(onAdminPath && isVincentAdminUser(user) ? AppView.ADMIN : AppView.DASHBOARD);
               } else {
                 setUserProfile(prev => ({ ...prev, uid: user.uid, name: user.displayName || prev.name, photoUrl: user.photoURL || prev.photoUrl }));
@@ -1594,6 +1644,45 @@ const App: React.FC = () => {
     return () => {
       mounted = false;
       if (unsubChats) unsubChats();
+    };
+  }, [authUser?.uid, authUser?.isAnonymous, isOffline]);
+
+  const refreshSocialGraph = async () => {
+    if (!authUser || authUser.isAnonymous || isOffline) return;
+    try {
+      const socialSvc = await loadSocialService();
+      const [followLists, conns, mutes, tags] = await Promise.all([
+        socialSvc.fetchFollowersAndFollowing(authUser.uid),
+        socialSvc.fetchUserConnections(authUser.uid),
+        socialSvc.fetchMutedUserIds(authUser.uid),
+        socialSvc.fetchFollowedHashtags(authUser.uid),
+      ]);
+      setFollowers(followLists.followers);
+      setFollowing(followLists.following);
+      setConnections(conns);
+      setMutedUserIds(mutes);
+      setFollowedHashtags(tags);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!authUser || authUser.isAnonymous || isOffline) return;
+    let mounted = true;
+    let unsubStories: (() => void) | null = null;
+
+    loadSocialService()
+      .then(async (socialSvc) => {
+        if (!mounted) return;
+        refreshSocialGraph();
+        unsubStories = socialSvc.subscribeActiveStories({ currentUid: authUser.uid }, (items) => {
+          if (mounted) setStories(items);
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+      if (unsubStories) unsubStories();
     };
   }, [authUser?.uid, authUser?.isAnonymous, isOffline]);
 
@@ -1925,6 +2014,15 @@ const App: React.FC = () => {
     setJoinedCircleIds([]);
     setBoostHistory([]);
     setZawadiHistory([]);
+    setLocalFeedPosts([]);
+    setStories([]);
+    setLocalEvents([]);
+    setFollowers([]);
+    setFollowing([]);
+    setConnections([]);
+    setMutedUserIds([]);
+    setFollowedHashtags([]);
+    setSelectedPublicProfileUid(null);
     setActiveChatId(null);
     setIsSettingsOpen(false);
     setView(AppView.LANDING);
@@ -1994,10 +2092,14 @@ const App: React.FC = () => {
     const computedScore = calculateTrustScore(profile).total;
     const completionPercent = calculateProfileCompletion(profile).percent;
     const isAdult = profile.age >= 18;
+    const resolvedCountry = inferCountryFromCity(profile.location, profile.country);
+    const resolvedLanguage = profile.preferredLanguage || language;
+    if (resolvedLanguage) setLanguage(resolvedLanguage);
     const profileToSave = {
         uid: activeUid,
         name: (profile.name || 'New User').slice(0, 80),
         age: Math.floor(profile.age),
+        country: resolvedCountry.slice(0, 60),
         location: (profile.location || 'Nairobi').slice(0, 60),
         bio: (profile.bio || 'New member').slice(0, 600),
         trustScore: computedScore,
@@ -2008,10 +2110,14 @@ const App: React.FC = () => {
         isDiscoverable: profile.isDiscoverable !== false,
         locationPrivacyMode: profile.locationPrivacyMode || 'CITY_ONLY',
         notificationsEnabled: profile.notificationsEnabled !== false,
+        preferredLanguage: resolvedLanguage,
+        reminderFrequency: profile.reminderFrequency || userProfile.reminderFrequency || 'INSTANT',
         accountStatus: profile.accountStatus || 'ACTIVE',
         blockedUserIds: Array.isArray(profile.blockedUserIds) ? profile.blockedUserIds.slice(0, 100) : [],
         dataSaverEnabled: Boolean(profile.dataSaverEnabled),
         updatedAt: Date.now(),
+        ...(profile.connectionIntent ? { connectionIntent: profile.connectionIntent.slice(0, 60) } : {}),
+        ...(Array.isArray(profile.prompts) && profile.prompts.length > 0 ? { prompts: profile.prompts.slice(0, 3) } : {}),
         ...(profile.vibeQuizCompleted ? { vibeQuizCompleted: true } : {}),
         ...((profile.recommendedVibeCircle && profile.recommendedVibeCircle.length > 0) && { recommendedVibeCircle: profile.recommendedVibeCircle }),
         ...((profile.neighborhood && profile.neighborhood.length > 0) && { neighborhood: profile.neighborhood }),
@@ -2775,8 +2881,16 @@ const App: React.FC = () => {
               <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 border border-white/30 text-[11px] font-extrabold text-amber-300 shadow-sm">
                   <ShieldCheck size={14} className="text-emerald-400" aria-hidden="true" />
-                  <span>Kenya's #1 Verified Dating Community</span>
+                  <span>{language === 'en' ? "Kenya's #1 Verified Dating Community" : t.heroTrustBadge}</span>
                 </div>
+                <LanguageSelector
+                  compact
+                  onAfterChange={(nextLang) => {
+                    if (authUser && !authUser.isAnonymous && !isOffline) {
+                      handleUpdateSettings({ preferredLanguage: nextLang });
+                    }
+                  }}
+                />
                 <button
                   type="button"
                   onClick={handleToggleDataSaver}
@@ -2811,12 +2925,18 @@ const App: React.FC = () => {
               </div>
 
               <h1 className="text-3xl font-black mb-2 tracking-tight text-white">
-                {activeSeoRoute ? activeSeoRoute.h1 : "Pendo — Kenya's #1 Dating & Matchmaking App"}
+                {activeSeoRoute
+                  ? activeSeoRoute.h1
+                  : language === 'en'
+                  ? "Pendo — Kenya's #1 Dating & Matchmaking App"
+                  : `${t.heroTitleStart} ${t.heroTitleAccent}`}
               </h1>
               <p className="text-xs text-white font-medium mb-5 leading-relaxed">
                 {activeSeoRoute
                   ? activeSeoRoute.heroSubtitle
-                  : '100% free Kenyan dating — meet verified singles across Nairobi, Mombasa, Kisumu, Nakuru & Eldoret with free Virtual Zawadi, Sheng AI & Live Date Safety Check-In.'}
+                  : language === 'en'
+                  ? '100% free Kenyan dating — meet verified singles across Nairobi, Mombasa, Kisumu, Nakuru & Eldoret with free Virtual Zawadi, Sheng AI & Live Date Safety Check-In.'
+                  : t.heroSubtitle}
               </p>
 
               {/* Login Actions */}
@@ -2844,7 +2964,7 @@ const App: React.FC = () => {
                     onClick={() => handleStartApp('guest', selectedLandingCity, activeVibeFilter)}
                     className="min-h-[44px] px-4 rounded-xl bg-slate-900/90 hover:bg-slate-900 border border-white/30 text-xs font-bold text-white transition-colors cursor-pointer"
                   >
-                    Preview as Guest
+                    {t.heroCtaGuest}
                   </button>
                 </div>
                 <p className="text-[11px] text-white/90 font-semibold pt-0.5">
@@ -3202,8 +3322,245 @@ const App: React.FC = () => {
                 setAuthModalOpen(true);
               }}
               onOpenPendoAi={() => setIsPendoAiOpen(true)}
+              onOpenConnections={() => setIsConnectionsModalOpen(true)}
+              followersCount={followers.length}
+              followingCount={following.length}
+              connectionsCount={connections.filter((c) => c.status === 'ACCEPTED').length}
               wsConnected={wsConnected}
             />
+          </main>
+        );
+
+      case AppView.FEED:
+        return (
+          <main id="main-content" className="min-h-screen bg-[#FAF8F5] pb-24">
+            <header className="bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <Newspaper size={16} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-base font-black text-slate-900 truncate">{t.socialFeedTitle}</p>
+                  <p className="text-[11px] text-slate-500 truncate">Stories, Community Posts &amp; Updates</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setView(AppView.EVENTS)}
+                  className="min-h-[40px] px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Calendar size={14} aria-hidden="true" />
+                  <span>{t.navEvents}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView(AppView.SEARCH)}
+                  aria-label="Global Search"
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                >
+                  <Search size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsConnectionsModalOpen(true)}
+                  aria-label="Open Network Connections"
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                >
+                  <Network size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+            <div className="max-w-3xl mx-auto p-4">
+              <SocialFeed
+                currentUser={userProfile}
+                currentUid={activeUserId}
+                isGuest={!authUser || Boolean(authUser.isAnonymous)}
+                stories={stories}
+                circles={circles}
+                joinedCircleIds={joinedCircleIds}
+                followingIds={following.map((f) => f.followingId)}
+                followerIds={followers.map((f) => f.followerId)}
+                connections={connections}
+                blockedUserIds={userProfile.blockedUserIds || []}
+                mutedUserIds={mutedUserIds}
+                followedHashtags={followedHashtags}
+                activeHashtag={activeFeedHashtag}
+                localFeedPosts={localFeedPosts}
+                onLocalFeedPostsChange={setLocalFeedPosts}
+                onStoryCreated={(story) =>
+                  setStories((prev) => [story, ...prev.filter((s) => s.id !== story.id)])
+                }
+                onStoryDeleted={(storyId) =>
+                  setStories((prev) => prev.filter((s) => s.id !== storyId))
+                }
+                onSelectHashtag={(tag) => setActiveFeedHashtag(tag)}
+                onMuteUserLocal={(targetUid) =>
+                  setMutedUserIds((prev) => (prev.includes(targetUid) ? prev : [...prev, targetUid]))
+                }
+                onOpenPublicProfile={(uid) => {
+                  setSelectedPublicProfileUid(uid);
+                  setView(AppView.PUBLIC_PROFILE);
+                }}
+                onOpenSearch={() => setView(AppView.SEARCH)}
+                onNotify={(msg, tone) => {
+                  if (tone === 'error') toast.error(msg);
+                  else if (tone === 'info') toast.info(msg);
+                  else toast.success(msg);
+                }}
+              />
+            </div>
+          </main>
+        );
+
+      case AppView.EVENTS:
+        return (
+          <main id="main-content" className="min-h-screen bg-[#FAF8F5] pb-24">
+            <header className="bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Calendar size={16} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-base font-black text-slate-900 truncate">{t.eventsTitle}</p>
+                  <p className="text-[11px] text-slate-500 truncate">Community &amp; City Activities</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setView(AppView.FEED)}
+                  className="min-h-[40px] px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Newspaper size={14} aria-hidden="true" />
+                  <span>{t.navFeed}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView(AppView.SEARCH)}
+                  aria-label="Global Search"
+                  className="min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer"
+                >
+                  <Search size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+            <div className="max-w-4xl mx-auto p-4">
+              <EventsHub
+                currentUser={userProfile}
+                currentUid={activeUserId}
+                circles={circles}
+                connections={connections}
+                blockedUserIds={userProfile.blockedUserIds || []}
+                localEvents={localEvents}
+                onLocalEventsChange={setLocalEvents}
+                onOpenPublicProfile={(uid) => {
+                  setSelectedPublicProfileUid(uid);
+                  setView(AppView.PUBLIC_PROFILE);
+                }}
+                onNotify={(msg, tone) => {
+                  if (tone === 'error') toast.error(msg);
+                  else if (tone === 'info') toast.info(msg);
+                  else toast.success(msg);
+                }}
+              />
+            </div>
+          </main>
+        );
+
+      case AppView.SEARCH:
+        return (
+          <main id="main-content" className="min-h-screen bg-[#FAF8F5] pb-24">
+            <header className="bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-20 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <Search size={16} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-base font-black text-slate-900 truncate">{t.searchTitle}</p>
+                  <p className="text-[11px] text-slate-500 truncate">People, Circles, Posts, Events &amp; #Tags</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setView(AppView.FEED)}
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  {t.navFeed}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView(AppView.EVENTS)}
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  {t.navEvents}
+                </button>
+              </div>
+            </header>
+            <div className="max-w-4xl mx-auto p-4">
+              <SearchAndTrendingView
+                currentUser={userProfile}
+                currentUid={activeUserId}
+                localProfiles={visibleMatches}
+                localCommunities={circles}
+                localPosts={localFeedPosts}
+                localEvents={localEvents}
+                blockedUserIds={userProfile.blockedUserIds || []}
+                mutedUserIds={mutedUserIds}
+                followedHashtags={followedHashtags}
+                onToggleFollowHashtagLocal={(tag, followed) =>
+                  setFollowedHashtags((prev) =>
+                    followed ? (prev.includes(tag) ? prev : [...prev, tag]) : prev.filter((t) => t !== tag)
+                  )
+                }
+                onOpenHashtagFeed={(tag) => {
+                  setActiveFeedHashtag(tag);
+                  setView(AppView.FEED);
+                }}
+                onOpenPublicProfile={(uid) => {
+                  setSelectedPublicProfileUid(uid);
+                  setView(AppView.PUBLIC_PROFILE);
+                }}
+                onOpenVibes={() => setView(AppView.VIBES)}
+                onOpenEvents={() => setView(AppView.EVENTS)}
+              />
+            </div>
+          </main>
+        );
+
+      case AppView.PUBLIC_PROFILE:
+        return (
+          <main id="main-content" className="min-h-screen bg-[#FAF8F5] pb-24">
+            <div className="max-w-3xl mx-auto p-4">
+              <PublicProfileView
+                targetUid={selectedPublicProfileUid || activeUserId}
+                currentUser={userProfile}
+                currentUid={activeUserId}
+                knownMatchProfiles={visibleMatches}
+                circles={circles}
+                activeStories={stories}
+                followingIds={following.map((f) => f.followingId)}
+                connections={connections}
+                mutedUserIds={mutedUserIds}
+                blockedUserIds={userProfile.blockedUserIds || []}
+                localFeedPosts={localFeedPosts}
+                localEvents={localEvents}
+                onBack={() => setView(AppView.FEED)}
+                onSocialGraphUpdated={() => refreshSocialGraph()}
+                onMuteToggleLocal={(uid, muted) =>
+                  setMutedUserIds((prev) =>
+                    muted ? (prev.includes(uid) ? prev : [...prev, uid]) : prev.filter((id) => id !== uid)
+                  )
+                }
+                onBlockLocal={(uid) => handleBlockUser(uid)}
+                onNotify={(msg, tone) => {
+                  if (tone === 'error') toast.error(msg);
+                  else if (tone === 'info') toast.info(msg);
+                  else toast.success(msg);
+                }}
+              />
+            </div>
           </main>
         );
 
@@ -3212,9 +3569,24 @@ const App: React.FC = () => {
           <main id="main-content" className="min-h-screen bg-slate-50 pt-8 pb-10">
             <ProfileSetup
               initialProfile={userProfile}
-              onSave={handleProfileSave}
+              initialTab={profileSetupTab}
+              currentUid={activeUserId}
+              connections={connections}
+              mutedUserIds={mutedUserIds}
+              onSave={(saved) => {
+                setProfileSetupTab('DETAILS');
+                handleProfileSave(saved);
+              }}
               onOpenSettings={() => setIsSettingsOpen(true)}
               onOpenLegal={(tab) => setLegalModalState({ open: true, tab })}
+              onUnmuteLocal={(targetId) =>
+                setMutedUserIds((prev) => prev.filter((id) => id !== targetId))
+              }
+              onNotify={(msg, tone) => {
+                if (tone === 'error') toast.error(msg);
+                else if (tone === 'info') toast.info(msg);
+                else toast.success(msg);
+              }}
             />
           </main>
         );
@@ -3381,7 +3753,7 @@ const App: React.FC = () => {
               userProfile={userProfile}
               matches={visibleMatches}
               hangoutSpots={MOCK_VENUES}
-              initialCity={activeSeoRoute && !activeSeoRoute.defaultVibe ? activeSeoRoute.city : (selectedLandingCity !== 'Nairobi' && !activeVibeFilter ? selectedLandingCity : 'All Kenya')}
+              initialCity={activeSeoRoute && !activeSeoRoute.defaultVibe ? activeSeoRoute.city : (selectedLandingCity !== 'Nairobi' && !activeVibeFilter ? selectedLandingCity : 'All Locations')}
               initialVibe={discoveryVibeOverride || activeVibeFilter || 'All Vibes'}
               likedIds={likedIds}
               hasMoreProfiles={hasMoreProfiles}
@@ -3395,6 +3767,10 @@ const App: React.FC = () => {
               onOpenAlikaModal={() => setIsAlikaModalOpen(true)}
               onReportBlockUser={(match) => setReportTarget({ id: match.id, name: match.name })}
               onSaveRecommendationWeights={handleSaveRecommendationWeights}
+              onOpenPublicProfile={(uid) => {
+                setSelectedPublicProfileUid(uid);
+                setView(AppView.PUBLIC_PROFILE);
+              }}
             />
           </main>
         );
@@ -3422,6 +3798,7 @@ const App: React.FC = () => {
                 setSafetyModal({ isOpen: true, tab: 'CHECKIN', defaultVenue: venueName })
               }
               onOpenCreateCircle={() => setView(AppView.GROUP_CREATION)}
+              onOpenEvents={() => setView(AppView.EVENTS)}
               onCircleMembershipChanged={(circleId, joined) => {
                 setJoinedCircleIds((prev) =>
                   joined ? (prev.includes(circleId) ? prev : [...prev, circleId]) : prev.filter((id) => id !== circleId)
@@ -3620,62 +3997,94 @@ const App: React.FC = () => {
 
   // --- Bottom Navigation (Conditional) ---
   const isSuspendedScreen = Boolean(userProfile.suspended && view !== AppView.LANDING && view !== AppView.ADMIN);
-  const showNav = !isSuspendedScreen && [AppView.DASHBOARD, AppView.DISCOVERY, AppView.VIBES, AppView.HANGOUTS, AppView.CHAT_LIST, AppView.MEET].includes(view);
+  const showNav =
+    !isSuspendedScreen &&
+    [
+      AppView.DASHBOARD,
+      AppView.FEED,
+      AppView.DISCOVERY,
+      AppView.VIBES,
+      AppView.EVENTS,
+      AppView.SEARCH,
+      AppView.PUBLIC_PROFILE,
+      AppView.HANGOUTS,
+      AppView.CHAT_LIST,
+      AppView.MEET,
+    ].includes(view);
+
+  const isWideWorkspaceView = [
+    AppView.DISCOVERY,
+    AppView.DASHBOARD,
+    AppView.FEED,
+    AppView.EVENTS,
+    AppView.SEARCH,
+    AppView.PUBLIC_PROFILE,
+    AppView.VIBES,
+    AppView.ADMIN,
+  ].includes(view);
 
   return (
-    <div className={`${view === AppView.DISCOVERY || view === AppView.DASHBOARD || view === AppView.ADMIN ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} mx-auto bg-white min-h-screen shadow-2xl relative overflow-hidden flex flex-col`}>
+    <div className={`${isWideWorkspaceView ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} mx-auto bg-white min-h-screen shadow-2xl relative overflow-hidden flex flex-col`}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:px-4 focus:py-2 focus:bg-slate-900 focus:text-white focus:rounded-xl focus:text-xs focus:font-extrabold focus:shadow-xl"
+      >
+        {t.skipToMain}
+      </a>
       {(!isNetworkOnline || isOffline) && (
-        <div className="bg-amber-600 text-white text-[11px] py-1.5 px-4 font-bold text-center z-50 flex items-center justify-center gap-1.5 shrink-0 shadow-sm">
-          <span className="w-2 h-2 rounded-full bg-amber-200 animate-pulse shrink-0"></span>
-          <span>Offline Mode — Cached Kenyan singles & date venues active</span>
+        <div role="status" className="bg-amber-700 text-white text-[11px] py-1.5 px-4 font-bold text-center z-50 flex items-center justify-center gap-1.5 shrink-0 shadow-sm">
+          <WifiOff size={14} className="shrink-0" aria-hidden="true" />
+          <span>{t.offlineBanner}</span>
         </div>
       )}
       <div className="flex-1 relative overflow-hidden flex flex-col font-sans">
-        <Suspense fallback={
-          <div className="h-screen flex flex-col items-center justify-center bg-white p-6">
-            <Loader2 size={32} className="animate-spin text-rose-500 mb-2" />
-            <p className="text-xs text-slate-400 font-medium">Loading Pendo...</p>
-          </div>
-        }>
-          {isSuspendedScreen ? (
-            <main id="main-content" className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
-              <div className="max-w-sm w-full bg-slate-900 border border-rose-500/40 rounded-3xl p-6 text-center space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
-                  <Ban size={24} aria-hidden="true" />
+        <ErrorBoundary sectionName={view}>
+          <Suspense fallback={
+            <div className="h-screen flex flex-col items-center justify-center bg-white p-6">
+              <Loader2 size={32} className="animate-spin text-rose-500 mb-2" />
+              <p className="text-xs text-slate-400 font-medium">Loading Pendo...</p>
+            </div>
+          }>
+            {isSuspendedScreen ? (
+              <main id="main-content" className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+                <div className="max-w-sm w-full bg-slate-900 border border-rose-500/40 rounded-3xl p-6 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
+                    <Ban size={24} aria-hidden="true" />
+                  </div>
+                  <h1 className="text-xl font-black">Account Suspended</h1>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Your Pendo profile has been suspended by Trust &amp; Safety moderation and is hidden from Discovery and Messaging.
+                  </p>
+                  <div className="space-y-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsSettingsOpen(true)}
+                      className="w-full min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Submit Suspension Appeal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLegalModalState({ open: true, tab: 'SUPPORT' })}
+                      className="w-full min-h-[44px] rounded-xl bg-white text-slate-900 text-xs font-extrabold cursor-pointer"
+                    >
+                      Contact Pendo Support
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
                 </div>
-                <h1 className="text-xl font-black">Account Suspended</h1>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Your Pendo profile has been suspended by Trust &amp; Safety moderation and is hidden from Discovery and Messaging.
-                </p>
-                <div className="space-y-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsSettingsOpen(true)}
-                    className="w-full min-h-[44px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
-                  >
-                    Submit Suspension Appeal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLegalModalState({ open: true, tab: 'SUPPORT' })}
-                    className="w-full min-h-[44px] rounded-xl bg-white text-slate-900 text-xs font-extrabold cursor-pointer"
-                  >
-                    Contact Pendo Support
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="w-full min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
-                  >
-                    Sign Out
-                  </button>
-                </div>
-              </div>
-            </main>
-          ) : (
-            renderContent()
-          )}
-        </Suspense>
+              </main>
+            ) : (
+              renderContent()
+            )}
+          </Suspense>
+        </ErrorBoundary>
       </div>
 
       <Suspense fallback={null}>
@@ -3715,7 +4124,15 @@ const App: React.FC = () => {
             onMarkAllRead={() => markAsRead()}
             onSelectNotification={(item: AppNotification) => {
               markAsRead(item.id);
-              if (item.targetView) {
+              if (
+                (item.type === 'FOLLOW' ||
+                  item.type === 'CONNECTION_REQUEST' ||
+                  item.type === 'CONNECTION_ACCEPTED') &&
+                item.targetId
+              ) {
+                setSelectedPublicProfileUid(item.targetId);
+                setView(AppView.PUBLIC_PROFILE);
+              } else if (item.targetView) {
                 setView(item.targetView);
               }
             }}
@@ -3820,6 +4237,130 @@ const App: React.FC = () => {
             }}
           />
         )}
+        {isConnectionsModalOpen && (
+          <ConnectionsModal
+            open={isConnectionsModalOpen}
+            currentUid={activeUserId}
+            currentUserName={userProfile.name || 'Member'}
+            followers={followers}
+            following={following}
+            connections={connections}
+            onClose={() => setIsConnectionsModalOpen(false)}
+            onOpenPublicProfile={(uid) => {
+              setSelectedPublicProfileUid(uid);
+              setView(AppView.PUBLIC_PROFILE);
+            }}
+            onSocialGraphUpdated={() => refreshSocialGraph()}
+          />
+        )}
+
+        {isCreateMenuOpen && (
+          <div
+            className="fixed inset-0 z-[170] bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Create and Explore Pendo"
+            onClick={() => setIsCreateMenuOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl border border-slate-200 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-extrabold text-slate-900">Create &amp; Explore</h2>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateMenuOpen(false)}
+                  aria-label="Close Create Menu"
+                  className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    setView(AppView.FEED);
+                  }}
+                  className="min-h-[52px] p-3 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-left flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Newspaper size={18} className="text-rose-600 shrink-0" />
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-900">New Post / Story</p>
+                    <p className="text-[10px] text-slate-600">Share to Social Feed</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    setView(AppView.EVENTS);
+                  }}
+                  className="min-h-[52px] p-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-left flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Calendar size={18} className="text-emerald-600 shrink-0" />
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-900">{t.navEvents}</p>
+                    <p className="text-[10px] text-slate-600">Host or RSVP activity</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    setProfileSetupTab('ALBUMS');
+                    setView(AppView.PROFILE_SETUP);
+                  }}
+                  className="min-h-[52px] p-3 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-left flex items-center gap-2.5 cursor-pointer"
+                >
+                  <ImageIcon size={18} className="text-amber-600 shrink-0" />
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-900">{t.albumsTitle}</p>
+                    <p className="text-[10px] text-slate-600">Organize photo albums</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    setView(AppView.SEARCH);
+                  }}
+                  className="min-h-[52px] p-3 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-left flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Search size={18} className="text-indigo-600 shrink-0" />
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-900">{t.navSearch}</p>
+                    <p className="text-[10px] text-slate-600">Trending &amp; members</p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    setView(AppView.HANGOUTS);
+                  }}
+                  className="min-h-[48px] p-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-left flex items-center gap-2 cursor-pointer"
+                >
+                  <MapPin size={16} className="text-slate-700 shrink-0" />
+                  <span className="text-xs font-bold text-slate-900">Hangout Spots</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreateMenuOpen(false);
+                    setView(AppView.MEET);
+                  }}
+                  className="min-h-[48px] p-3 rounded-2xl bg-purple-50 hover:bg-purple-100 text-left flex items-center gap-2 cursor-pointer"
+                >
+                  <Video size={16} className="text-purple-700 shrink-0" />
+                  <span className="text-xs font-bold text-purple-900">Video Date Hub</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </Suspense>
 
       {showNav && (
@@ -3838,80 +4379,85 @@ const App: React.FC = () => {
       {showNav && (
         <nav
           aria-label="Primary App Navigation"
-          className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full ${view === AppView.DISCOVERY || view === AppView.DASHBOARD ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} bg-white border-t border-slate-100 z-40 pb-3 pt-2 px-1`}
+          className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full ${isWideWorkspaceView ? 'max-w-md lg:max-w-5xl xl:max-w-6xl' : 'max-w-md'} bg-white border-t border-slate-100 z-40 pb-3 pt-2 px-1 overflow-x-hidden`}
         >
-          <div className="max-w-md mx-auto flex justify-around items-center">
-            <button 
+          <div className="max-w-lg mx-auto flex justify-around items-center">
+            <button
               type="button"
               onClick={() => setView(AppView.DASHBOARD)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DASHBOARD ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
+              className={`min-h-[44px] min-w-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DASHBOARD ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
               <LayoutDashboard size={19} aria-hidden="true" />
-              <span className="text-[10px] font-semibold">Home</span>
+              <span className="text-[10px] font-semibold whitespace-nowrap">{t.navHome}</span>
             </button>
 
-            <button 
+            <button
               type="button"
               onClick={() => setView(AppView.DISCOVERY)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DISCOVERY ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
+              className={`min-h-[44px] min-w-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.DISCOVERY ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <Heart size={19} fill={view === AppView.DISCOVERY ? "currentColor" : "none"} aria-hidden="true" />
-              <span className="text-[10px] font-semibold">Discover</span>
+              <Heart size={19} fill={view === AppView.DISCOVERY ? 'currentColor' : 'none'} aria-hidden="true" />
+              <span className="text-[10px] font-semibold whitespace-nowrap">{t.navDiscover}</span>
             </button>
 
-            <button 
+            <button
+              type="button"
+              onClick={() => setView(AppView.FEED)}
+              className={`min-h-[44px] min-w-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.FEED ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              <Newspaper size={19} aria-hidden="true" />
+              <span className="text-[10px] font-semibold whitespace-nowrap">{t.navFeed}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCreateMenuOpen(true)}
+              aria-label="Create and Explore"
+              className="min-h-[44px] min-w-[44px] px-1 flex flex-col items-center justify-center gap-0.5 text-rose-600 hover:text-rose-700 cursor-pointer"
+            >
+              <span className="w-8 h-8 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-sm">
+                <Plus size={18} aria-hidden="true" />
+              </span>
+            </button>
+
+            <button
               type="button"
               onClick={() => setView(AppView.VIBES)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.VIBES ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
+              className={`min-h-[44px] min-w-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.VIBES ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
               <Users size={19} aria-hidden="true" />
-              <span className="text-[10px] font-semibold">Vibes</span>
+              <span className="text-[10px] font-semibold whitespace-nowrap">{t.navVibes}</span>
             </button>
 
-            <button 
-              type="button"
-              onClick={() => setView(AppView.HANGOUTS)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.HANGOUTS ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
-            >
-              <MapPin size={19} fill={view === AppView.HANGOUTS ? "currentColor" : "none"} aria-hidden="true" />
-              <span className="text-[10px] font-semibold">Hangouts</span>
-            </button>
-
-            <button 
-              type="button"
-              onClick={() => setView(AppView.MEET)}
-              className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.MEET ? 'text-purple-700' : 'text-slate-600 hover:text-slate-900'}`}
-              title="Video Date Hub (Google Meet)"
-            >
-              <Video size={19} fill={view === AppView.MEET ? "currentColor" : "none"} aria-hidden="true" className={view === AppView.MEET ? 'text-purple-700' : 'text-purple-600'} />
-              <span className={`text-[10px] font-bold ${view === AppView.MEET ? 'text-purple-700' : 'text-slate-600'}`}>VidDate</span>
-            </button>
-            
-            <button 
+            <button
               type="button"
               onClick={() => setView(AppView.CHAT_LIST)}
-              className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.CHAT_LIST ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
+              className={`relative min-h-[44px] min-w-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${view === AppView.CHAT_LIST ? 'text-rose-700' : 'text-slate-600 hover:text-slate-900'}`}
             >
-              <MessageCircle size={19} fill={view === AppView.CHAT_LIST ? "currentColor" : "none"} aria-hidden="true" />
-              <span className="text-[10px] font-semibold">Chats</span>
+              <MessageCircle size={19} fill={view === AppView.CHAT_LIST ? 'currentColor' : 'none'} aria-hidden="true" />
+              <span className="text-[10px] font-semibold whitespace-nowrap">{t.navChats}</span>
               {chats.some(c => c.unreadCount > 0) && (
                 <span aria-hidden="true" className="absolute top-1.5 right-2.5 w-2 h-2 bg-rose-600 rounded-full"></span>
               )}
             </button>
-            
-            <button 
+
+            <button
               type="button"
-              onClick={() => setView(AppView.PROFILE_SETUP)}
-              className="min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+              onClick={() => {
+                setProfileSetupTab('DETAILS');
+                setView(AppView.PROFILE_SETUP);
+              }}
+              className="min-h-[44px] min-w-[44px] flex-1 flex flex-col items-center justify-center gap-0.5 text-slate-600 hover:text-slate-900 cursor-pointer"
             >
               <UserIcon size={19} aria-hidden="true" />
-              <span className="text-[10px] font-semibold">Profile</span>
+              <span className="text-[10px] font-semibold whitespace-nowrap">{t.navProfile}</span>
             </button>
           </div>
         </nav>
       )}
 
-      {/* Global Auth Error & Status Notifications */}
+      {/* PWA Update Banner & Global Auth Status Notifications */}
+      <PwaUpdateBanner />
       <AuthNotification />
     </div>
   );

@@ -1,3 +1,12 @@
+export type AppLanguage = 'en' | 'sw' | 'sheng';
+
+export type ReminderFrequency = 'INSTANT' | 'DAILY' | 'WEEKLY' | 'OFF';
+
+export interface ProfilePromptItem {
+  question: string;
+  answer: string;
+}
+
 export interface UserProfile {
   uid?: string;
   name: string;
@@ -5,6 +14,7 @@ export interface UserProfile {
   birthYear?: number;
   birthDate?: string; // Stored strictly in /users/{uid}/private/info, never public discovery
   ageAttested18Plus?: boolean;
+  country?: string;
   location: string;
   neighborhood?: string;
   zodiacSign?: string;
@@ -13,6 +23,10 @@ export interface UserProfile {
   languages: string[];
   gender: string;
   lookingFor: string;
+  connectionIntent?: string;
+  prompts?: ProfilePromptItem[];
+  preferredLanguage?: AppLanguage;
+  reminderFrequency?: ReminderFrequency;
   photoUrl: string;
   photoUrls?: string[];
   voiceUrl?: string; // Audio intro
@@ -48,12 +62,25 @@ export interface UserProfile {
     latitude: number;
     longitude: number;
   };
+  // Stage 6 Social Network extensions (public profile metrics & social privacy defaults)
+  followersCount?: number;
+  followingCount?: number;
+  connectionsCount?: number;
+  postsCount?: number;
+  storageUsedBytes?: number;
+  profilePostVisibility?: 'PUBLIC' | 'CONNECTIONS';
+  storyVisibilityDefault?: 'PUBLIC' | 'CONNECTIONS' | 'FOLLOWERS';
+  albumVisibilityDefault?: 'PUBLIC' | 'CONNECTIONS' | 'PRIVATE';
+  allowTagging?: boolean;
+  mutedUserIds?: string[];
+  followedHashtags?: string[];
 }
 
 export interface MatchProfile {
   id: string;
   name: string;
   age: number;
+  country?: string;
   location: string;
   neighborhood?: string;
   zodiacSign?: string;
@@ -62,6 +89,8 @@ export interface MatchProfile {
   languages: string[];
   gender?: string;
   lookingFor?: string;
+  connectionIntent?: string;
+  prompts?: ProfilePromptItem[];
   photoUrl: string;
   photoUrls?: string[];
   voiceUrl?: string; // Audio intro
@@ -243,10 +272,31 @@ export interface CircleComment {
   createdAt: number;
 }
 
+export type AppNotificationType =
+  | 'MATCH'
+  | 'MESSAGE'
+  | 'LIKE'
+  | 'ZAWADI'
+  | 'MEETUP'
+  | 'CIRCLE'
+  | 'VERIFICATION'
+  | 'ACCOUNT'
+  | 'FOLLOW'
+  | 'CONNECTION_REQUEST'
+  | 'CONNECTION_ACCEPTED'
+  | 'POST_LIKE'
+  | 'POST_COMMENT'
+  | 'MENTION'
+  | 'TAG'
+  | 'STORY'
+  | 'EVENT'
+  | 'COMMUNITY_UPDATE';
+
 export interface AppNotification {
   id: string;
   userId: string;
-  type: 'MATCH' | 'MESSAGE' | 'LIKE' | 'ZAWADI' | 'MEETUP' | 'CIRCLE' | 'VERIFICATION' | 'ACCOUNT';
+  senderId?: string;
+  type: AppNotificationType;
   title: string;
   body: string;
   read: boolean;
@@ -264,6 +314,11 @@ export interface NotificationPreferences {
   circles: boolean;
   verification: boolean;
   account: boolean;
+  social?: boolean;
+  events?: boolean;
+  stories?: boolean;
+  reminderFrequency?: ReminderFrequency;
+  preferredLanguage?: AppLanguage;
   fcmEnabled?: boolean;
   fcmToken?: string;
   updatedAt: number;
@@ -330,7 +385,7 @@ export interface AdminAuditLog {
   adminEmail: string;
   action: string;
   targetId: string;
-  targetType: 'USER' | 'VERIFICATION' | 'REPORT' | 'TICKET' | 'CIRCLE' | 'SYSTEM';
+  targetType: 'USER' | 'VERIFICATION' | 'REPORT' | 'TICKET' | 'CIRCLE' | 'SYSTEM' | 'POST' | 'STORY' | 'EVENT' | 'HASHTAG' | 'MEDIA';
   details: string;
   createdAt: number;
 }
@@ -377,10 +432,14 @@ export interface SupportTicket {
 
 export enum AppView {
   LANDING = 'LANDING',
+  FEED = 'FEED',
   DASHBOARD = 'DASHBOARD',
   PROFILE_SETUP = 'PROFILE_SETUP',
+  PUBLIC_PROFILE = 'PUBLIC_PROFILE',
   DISCOVERY = 'DISCOVERY',
   VIBES = 'VIBES',
+  EVENTS = 'EVENTS',
+  SEARCH = 'SEARCH',
   HANGOUTS = 'HANGOUTS',
   CHAT_LIST = 'CHAT_LIST',
   CHAT_ROOM = 'CHAT_ROOM',
@@ -483,7 +542,12 @@ export type ModerationSourceType =
   | 'CIRCLE_POST'
   | 'CIRCLE_COMMENT'
   | 'USER_REPORT'
-  | 'PUBLIC_PROFILE';
+  | 'PUBLIC_PROFILE'
+  | 'SOCIAL_POST'
+  | 'SOCIAL_COMMENT'
+  | 'STORY'
+  | 'EVENT'
+  | 'ALBUM_PHOTO';
 
 export interface ModerationAdvisoryResult {
   flagged: boolean;
@@ -600,14 +664,22 @@ export interface AnalyticsDailySnapshot {
   pendingAppeals: number;
   failedJobs: number;
   failedNotifications: number;
+  completedProfiles?: number;
+  avgCompletionPercent?: number;
+  countryBreakdown?: Record<string, number>;
   updatedAt: number;
 }
 
+export type AnalyticsDateRange = '7d' | '30d' | '90d';
+
 export interface AnalyticsSummaryReport {
   period: 'DAILY' | 'WEEKLY' | 'MONTHLY';
+  dateRange?: AnalyticsDateRange;
+  countryFilter?: string;
   generatedAt: number;
   latest: AnalyticsDailySnapshot;
   snapshots: AnalyticsDailySnapshot[];
+  countryBreakdown?: { country: string; users: number; verified: number }[];
   aiMetrics: ReturnType<() => {
     requestsTotal: number;
     cacheHits: number;
@@ -621,6 +693,21 @@ export interface AnalyticsSummaryReport {
     geminiConfigured: boolean;
     recentLogsCount: number;
   }>;
+}
+
+export interface BackupManifestReport {
+  generatedAt: number;
+  migrationVersion: string;
+  projectId: string;
+  databaseId: string;
+  collectionsCount: number;
+  collections: { path: string; entity: string; backupPriority: 'CRITICAL' | 'HIGH' | 'OPERATIONAL' }[];
+  safeguards: {
+    pitrRecommended: boolean;
+    scheduledExportDocPath: string;
+    rulesTestSuite: string;
+    excludesSecrets: true;
+  };
 }
 
 export interface AiConfigSettings {
@@ -674,4 +761,292 @@ export interface SystemHealthReport {
     budgetUtilizationPercent: number;
   };
   subsystems: HealthSubsystemCheck[];
+}
+
+// ============================================================================
+// STAGE 6: COMPLETE SOCIAL NETWORK ECOSYSTEM TYPES
+// ============================================================================
+
+export type PostVisibility = 'PUBLIC' | 'CONNECTIONS' | 'COMMUNITY';
+export type SocialFeedCategory = 'FOR_YOU' | 'FOLLOWING' | 'COMMUNITIES' | 'RECENT';
+
+export interface PostMediaItem {
+  url: string;
+  thumbnailUrl?: string;
+  storagePath?: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+}
+
+export interface SocialPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  authorVerified?: boolean;
+  authorLocation?: string;
+  authorCountry?: string;
+  content: string;
+  media?: PostMediaItem[];
+  visibility: PostVisibility;
+  circleId?: string;
+  circleName?: string;
+  hashtags: string[];
+  mentionedUserIds?: string[];
+  taggedUserIds?: string[];
+  sharedPostId?: string;
+  sharedPostAuthorName?: string;
+  sharedPostExcerpt?: string;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  isEdited?: boolean;
+  removed?: boolean;
+  removedReason?: string;
+  createdAt: number;
+  updatedAt: number;
+  discoveryReason?: string;
+}
+
+export interface SocialComment {
+  id: string;
+  postId: string;
+  parentCommentId?: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  authorVerified?: boolean;
+  content: string;
+  mentionedUserIds?: string[];
+  likesCount: number;
+  removed?: boolean;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface SocialBookmark {
+  postId: string;
+  userId: string;
+  createdAt: number;
+}
+
+export type StoryVisibility = 'PUBLIC' | 'CONNECTIONS' | 'FOLLOWERS';
+
+export interface PendoStory {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  authorVerified?: boolean;
+  mediaType: 'PHOTO' | 'VIDEO';
+  mediaUrl: string;
+  thumbnailUrl?: string;
+  storagePath?: string;
+  textOverlay?: string;
+  caption?: string;
+  visibility: StoryVisibility;
+  viewersCount: number;
+  likesCount: number;
+  removed?: boolean;
+  expiresAt: number;
+  createdAt: number;
+}
+
+export interface StoryViewer {
+  viewerId: string;
+  viewerName: string;
+  viewerPhoto?: string;
+  reaction?: string;
+  viewedAt: number;
+}
+
+export type AlbumVisibility = 'PUBLIC' | 'CONNECTIONS' | 'PRIVATE';
+
+export interface PhotoAlbum {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  title: string;
+  description?: string;
+  visibility: AlbumVisibility;
+  coverUrl?: string;
+  photosCount: number;
+  removed?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AlbumPhoto {
+  id: string;
+  albumId: string;
+  ownerId: string;
+  url: string;
+  thumbnailUrl: string;
+  storagePath?: string;
+  caption?: string;
+  orderIndex: number;
+  sizeBytes?: number;
+  removed?: boolean;
+  createdAt: number;
+}
+
+export interface FollowRelation {
+  id: string; // `${followerId}_${followingId}`
+  followerId: string;
+  followingId: string;
+  followerName: string;
+  followerPhoto?: string;
+  followingName: string;
+  followingPhoto?: string;
+  createdAt: number;
+}
+
+export interface ConnectionRequestRecord {
+  id: string; // deterministic sorted pair ID
+  participants: string[];
+  requesterId: string;
+  recipientId: string;
+  requesterName: string;
+  requesterPhoto?: string;
+  recipientName: string;
+  recipientPhoto?: string;
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MuteRecord {
+  id: string; // `${userId}_${targetId}`
+  userId: string;
+  mutedUserId: string;
+  mutedUserName?: string;
+  createdAt: number;
+}
+
+export type EventVisibility = 'PUBLIC' | 'CONNECTIONS' | 'COMMUNITY';
+
+export interface SocialEvent {
+  id: string;
+  hostId: string;
+  hostName: string;
+  hostPhoto?: string;
+  hostVerified?: boolean;
+  title: string;
+  description: string;
+  coverUrl?: string;
+  coverStoragePath?: string;
+  city: string;
+  country: string;
+  venueLabel?: string;
+  startsAt: number;
+  endsAt?: number;
+  visibility: EventVisibility;
+  circleId?: string;
+  circleName?: string;
+  category?: string;
+  attendeeCount: number;
+  interestedCount: number;
+  maxCapacity?: number;
+  cancelled?: boolean;
+  removed?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface EventRsvpRecord {
+  eventId: string;
+  userId: string;
+  userName: string;
+  userPhoto?: string;
+  status: 'GOING' | 'INTERESTED' | 'CANCELLED';
+  updatedAt: number;
+}
+
+export interface EventInviteRecord {
+  eventId: string;
+  inviterId: string;
+  inviterName: string;
+  inviteeId: string;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  createdAt: number;
+}
+
+export interface CircleAnnouncement {
+  id: string;
+  circleId: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  body: string;
+  pinned?: boolean;
+  createdAt: number;
+}
+
+export interface CircleJoinRequest {
+  id: string;
+  circleId: string;
+  userId: string;
+  userName: string;
+  userPhoto?: string;
+  note?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  createdAt: number;
+  reviewedAt?: number;
+  reviewedBy?: string;
+}
+
+export interface CirclePhoto {
+  id: string;
+  circleId: string;
+  authorId: string;
+  authorName: string;
+  url: string;
+  thumbnailUrl?: string;
+  storagePath?: string;
+  caption?: string;
+  removed?: boolean;
+  createdAt: number;
+}
+
+export interface HashtagRecord {
+  tag: string; // lowercase normalized without '#'
+  displayTag: string; // '#tag'
+  postsCount: number;
+  followersCount?: number;
+  lastUsedAt: number;
+}
+
+export type SocialReportTargetType =
+  | 'POST'
+  | 'COMMENT'
+  | 'STORY'
+  | 'EVENT'
+  | 'COMMUNITY'
+  | 'MEDIA'
+  | 'USER';
+
+export interface SocialReport {
+  id: string;
+  reporterId: string;
+  reporterName: string;
+  targetType: SocialReportTargetType;
+  targetId: string;
+  parentId?: string; // e.g., postId for comments or albumId for photos
+  targetOwnerId?: string;
+  targetExcerpt?: string;
+  reason: ReportReason;
+  details: string;
+  status: 'OPEN' | 'RESOLVED_REMOVED' | 'DISMISSED';
+  reviewedBy?: string;
+  reviewedAt?: number;
+  createdAt: number;
+}
+
+export interface GlobalSearchResults {
+  profiles: MatchProfile[];
+  communities: CircleCommunity[];
+  posts: SocialPost[];
+  events: SocialEvent[];
+  hashtags: HashtagRecord[];
 }

@@ -457,6 +457,129 @@ export async function deleteStorageFileByUrl(urlOrPath: string): Promise<void> {
   } catch {}
 }
 
+export const USER_STORAGE_QUOTA_BYTES = 250 * 1024 * 1024; // 250 MB per adult account
+
+export async function recordUserStorageDelta(
+  uid: string,
+  bytesDelta: number,
+  fileDelta: number
+): Promise<number> {
+  if (!auth.currentUser || auth.currentUser.isAnonymous || auth.currentUser.uid !== uid || isFirestoreOffline()) {
+    return 0;
+  }
+  try {
+    const usageRef = doc(db, 'storageUsage', uid);
+    const snap = await getDocs(query(collection(db, 'storageUsage'), limit(1))).catch(() => null);
+    void snap;
+    const docSnap = await (await import('firebase/firestore')).getDoc(usageRef).catch(() => null);
+    const prevBytes = Number(docSnap?.data()?.totalBytes || 0);
+    const prevFiles = Number(docSnap?.data()?.fileCount || 0);
+    const nextBytes = Math.min(USER_STORAGE_QUOTA_BYTES, Math.max(0, prevBytes + bytesDelta));
+    const nextFiles = Math.max(0, prevFiles + fileDelta);
+    const now = Date.now();
+    await setDoc(
+      usageRef,
+      { userId: uid, totalBytes: nextBytes, fileCount: nextFiles, updatedAt: now },
+      { merge: true }
+    );
+    await setDoc(doc(db, 'users', uid), { storageUsedBytes: nextBytes, updatedAt: now }, { merge: true }).catch(() => {});
+    return nextBytes;
+  } catch {
+    return 0;
+  }
+}
+
+export async function uploadSocialMediaToStorage(params: {
+  uid: string;
+  folder: 'posts' | 'stories' | 'albums' | 'events' | 'circles';
+  subId?: string;
+  fileOrBlob: Blob;
+  contentType: string;
+  extension: string;
+  fallbackDataUrl?: string;
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}): Promise<{ url: string; storagePath?: string; usedStorage: boolean; sizeBytes: number }> {
+  const { uid, folder, subId, fileOrBlob, contentType, extension, fallbackDataUrl, onProgress, signal } = params;
+  if (signal?.aborted) {
+    throw new Error('Upload cancelled.');
+  }
+
+  const sizeBytes = fileOrBlob.size || (fallbackDataUrl ? fallbackDataUrl.length : 0);
+
+  if (!auth.currentUser || auth.currentUser.isAnonymous || isFirestoreOffline()) {
+    if (fallbackDataUrl) {
+      onProgress?.(100);
+      return { url: fallbackDataUrl, usedStorage: false, sizeBytes };
+    }
+    if (typeof URL !== 'undefined' && fileOrBlob) {
+      onProgress?.(100);
+      return { url: URL.createObjectURL(fileOrBlob), usedStorage: false, sizeBytes };
+    }
+    throw new Error('Media upload requires an active session.');
+  }
+
+  const safeExt = extension.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+  const fileName = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${safeExt}`;
+  const path =
+    folder === 'albums' && subId
+      ? `albums/${uid}/${subId}/${fileName}`
+      : folder === 'circles' && subId
+      ? `circles/${subId}/${fileName}`
+      : `${folder}/${uid}/${fileName}`;
+
+  try {
+    const storageBundle = await getSafeFirebaseStorageModule();
+    if (!storageBundle) {
+      if (fallbackDataUrl) {
+        onProgress?.(100);
+        return { url: fallbackDataUrl, usedStorage: false, sizeBytes };
+      }
+      throw new Error('Firebase Storage is unavailable.');
+    }
+
+    const { storage, storageMod } = storageBundle;
+    const targetRef = storageMod.ref(storage, path);
+    const task = storageMod.uploadBytesResumable(targetRef, fileOrBlob, { contentType });
+
+    const abortHandler = () => {
+      try {
+        task.cancel();
+      } catch {}
+    };
+    signal?.addEventListener('abort', abortHandler, { once: true });
+
+    await new Promise<void>((resolve, reject) => {
+      task.on(
+        'state_changed',
+        (snap) => {
+          if (snap.totalBytes > 0) {
+            const pct = Math.min(99, Math.round((snap.bytesTransferred / snap.totalBytes) * 100));
+            onProgress?.(pct);
+          }
+        },
+        (err) => reject(err),
+        () => resolve()
+      );
+    });
+    signal?.removeEventListener('abort', abortHandler);
+
+    const url = await storageMod.getDownloadURL(targetRef);
+    onProgress?.(100);
+    await recordUserStorageDelta(uid, sizeBytes, 1).catch(() => {});
+    return { url, storagePath: path, usedStorage: true, sizeBytes };
+  } catch (err: any) {
+    if (signal?.aborted || err?.code === 'storage/canceled') {
+      throw new Error('Upload cancelled.');
+    }
+    if (fallbackDataUrl) {
+      onProgress?.(100);
+      return { url: fallbackDataUrl, usedStorage: false, sizeBytes };
+    }
+    throw err;
+  }
+}
+
 export const signInWithGoogle = async () => {
   googleAuthLogger.logGoogleSignInStart('popup');
   try {
@@ -757,6 +880,7 @@ export async function deleteUserAccountDataInFirestore(): Promise<void> {
     try {
       await deleteDoc(doc(db, 'users', uid, 'private', 'info')).catch(() => {});
       await deleteDoc(doc(db, 'notificationPreferences', uid)).catch(() => {});
+      await deleteDoc(doc(db, 'storageUsage', uid)).catch(() => {});
       await deleteDoc(doc(db, 'users', uid));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);

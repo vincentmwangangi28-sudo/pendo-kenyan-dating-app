@@ -13,15 +13,22 @@ import {
   SlidersHorizontal,
   UserCheck,
   Users,
+  UserPlus,
+  AtSign,
+  Tag,
+  Camera,
+  MessageSquare,
   Loader2,
 } from 'lucide-react';
-import { AppNotification, AppView, NotificationPreferences } from '../types';
+import { AppNotification, AppView, NotificationPreferences, ReminderFrequency } from '../types';
 import {
   getNotificationPreferences,
   saveNotificationPreferences,
   requestAndRegisterFcmToken,
 } from '../services/pendoDataService';
 import { useToast } from './ui/ToastProvider';
+import { useLanguage } from '../src/contexts/LanguageContext';
+import { formatLocaleDate } from '../src/lib/i18n';
 
 interface NotificationCenterModalProps {
   isOpen: boolean;
@@ -36,11 +43,21 @@ interface NotificationCenterModalProps {
   onSelectNotification: (item: AppNotification) => void;
 }
 
-const PREFERENCE_LABELS: Array<{ key: keyof Pick<NotificationPreferences, 'matches' | 'messages' | 'likes' | 'circles' | 'verification' | 'account'>; label: string; desc: string }> = [
+type PreferenceToggleKey = keyof Pick<
+  NotificationPreferences,
+  'matches' | 'messages' | 'likes' | 'circles' | 'verification' | 'account' | 'social' | 'events' | 'stories'
+>;
+
+type NotificationCategoryFilter = 'ALL' | 'SOCIAL' | 'MATCHES' | 'COMMUNITIES';
+
+const PREFERENCE_LABELS: Array<{ key: PreferenceToggleKey; label: string; desc: string }> = [
   { key: 'matches', label: 'Mutual Matches', desc: 'Instant alert when a like becomes mutual' },
   { key: 'messages', label: 'Direct Messages', desc: 'New messages in 1-on-1 & circle chats' },
   { key: 'likes', label: 'Incoming Interest', desc: 'When someone likes your profile' },
-  { key: 'circles', label: 'Vibe Circles & Meetups', desc: 'Circle discussions & safe meetup updates' },
+  { key: 'social', label: 'Social Feed & Connections', desc: 'Follows, connection requests, post likes, comments, mentions & tags' },
+  { key: 'events', label: 'Events & Invites', desc: 'Upcoming event RSVPs & connection invitations' },
+  { key: 'stories', label: 'Stories & Reactions', desc: 'Story replies & reactions' },
+  { key: 'circles', label: 'Vibe Circles & Meetups', desc: 'Circle discussions, announcements & safe meetup updates' },
   { key: 'verification', label: 'Ngao Verification', desc: 'Admin verification approval or review updates' },
   { key: 'account', label: 'Account & Safety', desc: 'Security, suspension, or account status notices' },
 ];
@@ -58,11 +75,22 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   onSelectNotification,
 }) => {
   const toast = useToast();
+  const { language, t } = useLanguage();
   const [showPrefs, setShowPrefs] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<NotificationCategoryFilter>('ALL');
   const [prefsLoading, setPrefsLoading] = useState(false);
   const [fcmLoading, setFcmLoading] = useState(false);
   const [fcmStatusNote, setFcmStatusNote] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen || !showPrefs || isGuestUser || !userId) return;
@@ -82,9 +110,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
   if (!isOpen) return null;
 
-  const handleTogglePref = async (
-    key: keyof Pick<NotificationPreferences, 'matches' | 'messages' | 'likes' | 'circles' | 'verification' | 'account'>
-  ) => {
+  const handleTogglePref = async (key: PreferenceToggleKey) => {
     if (!prefs || !userId) return;
     const updated = { ...prefs, [key]: !prefs[key] };
     setPrefs(updated);
@@ -123,16 +149,31 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const getIcon = (type: AppNotification['type']) => {
     switch (type) {
       case 'MATCH':
+      case 'POST_LIKE':
         return <Heart size={18} className="text-rose-600" />;
       case 'MESSAGE':
         return <MessageCircle size={18} className="text-blue-600" />;
+      case 'POST_COMMENT':
+        return <MessageSquare size={18} className="text-indigo-600" />;
       case 'LIKE':
+      case 'CONNECTION_ACCEPTED':
         return <UserCheck size={18} className="text-pink-600" />;
+      case 'FOLLOW':
+      case 'CONNECTION_REQUEST':
+        return <UserPlus size={18} className="text-rose-600" />;
+      case 'MENTION':
+        return <AtSign size={18} className="text-indigo-600" />;
+      case 'TAG':
+        return <Tag size={18} className="text-emerald-600" />;
+      case 'STORY':
+        return <Camera size={18} className="text-amber-600" />;
       case 'ZAWADI':
         return <Gift size={18} className="text-amber-600" />;
       case 'MEETUP':
+      case 'EVENT':
         return <Calendar size={18} className="text-emerald-600" />;
       case 'CIRCLE':
+      case 'COMMUNITY_UPDATE':
         return <Users size={18} className="text-purple-600" />;
       case 'VERIFICATION':
         return <ShieldCheck size={18} className="text-emerald-600" />;
@@ -147,10 +188,29 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     if (mins < 60) return `${mins}m ago`;
     const hours = Math.floor(mins / 60);
     if (hours < 24) return `${hours}h ago`;
-    return new Date(ts).toLocaleDateString('en-KE', { month: 'short', day: 'numeric' });
+    return formatLocaleDate(ts, language, { month: 'short', day: 'numeric' });
   };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const filteredNotifications = notifications.filter((n) => {
+    if (categoryFilter === 'ALL') return true;
+    if (categoryFilter === 'SOCIAL') {
+      return [
+        'FOLLOW',
+        'CONNECTION_REQUEST',
+        'CONNECTION_ACCEPTED',
+        'POST_LIKE',
+        'POST_COMMENT',
+        'MENTION',
+        'TAG',
+        'STORY',
+      ].includes(n.type);
+    }
+    if (categoryFilter === 'MATCHES') {
+      return ['MATCH', 'MESSAGE', 'LIKE', 'ZAWADI'].includes(n.type);
+    }
+    return ['CIRCLE', 'MEETUP', 'EVENT', 'COMMUNITY_UPDATE'].includes(n.type);
+  });
 
   return (
     <div
@@ -242,6 +302,35 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           </div>
         )}
 
+        {/* Category Filter Tabs */}
+        {!showPrefs && (
+          <div className="px-5 py-2.5 bg-white border-b border-slate-100 grid grid-cols-4 gap-1.5" role="tablist" aria-label="Notification categories">
+            {(
+              [
+                { id: 'ALL', label: 'All' },
+                { id: 'SOCIAL', label: 'Social' },
+                { id: 'MATCHES', label: 'Matches' },
+                { id: 'COMMUNITIES', label: 'Events' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={categoryFilter === tab.id}
+                onClick={() => setCategoryFilter(tab.id)}
+                className={`min-h-[34px] rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  categoryFilter === tab.id
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Preferences View OR Notification Feed */}
         {showPrefs ? (
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
@@ -266,7 +355,8 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             ) : (
               <div className="space-y-2.5">
                 {PREFERENCE_LABELS.map((item) => {
-                  const enabled = Boolean(prefs[item.key]);
+                  const rawVal = prefs[item.key];
+                  const enabled = rawVal === undefined ? true : Boolean(rawVal);
                   return (
                     <div
                       key={item.key}
@@ -296,6 +386,33 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 })}
 
                 <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-2">
+                  <label htmlFor="notif-reminder-cadence" className="block text-xs font-extrabold text-slate-900">
+                    {t.notificationsFrequencyLabel}
+                  </label>
+                  <select
+                    id="notif-reminder-cadence"
+                    value={prefs.reminderFrequency || 'INSTANT'}
+                    onChange={async (e) => {
+                      const nextFreq = e.target.value as ReminderFrequency;
+                      setPrefs((p) => (p ? { ...p, reminderFrequency: nextFreq } : p));
+                      if (!userId) return;
+                      try {
+                        await saveNotificationPreferences(userId, { reminderFrequency: nextFreq });
+                        toast.success('Reminder cadence updated.');
+                      } catch {
+                        toast.error('Could not save reminder cadence.');
+                      }
+                    }}
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800"
+                  >
+                    <option value="INSTANT">{t.reminderInstant}</option>
+                    <option value="DAILY">{t.reminderDaily}</option>
+                    <option value="WEEKLY">{t.reminderWeekly}</option>
+                    <option value="OFF">{t.reminderOff}</option>
+                  </select>
+                </div>
+
+                <div className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-extrabold text-slate-900">Push Notifications (FCM)</p>
@@ -323,18 +440,18 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           </div>
         ) : (
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-            {notifications.length === 0 ? (
+            {filteredNotifications.length === 0 ? (
               <div className="py-12 px-6 text-center space-y-2">
                 <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
                   <Bell size={22} />
                 </div>
                 <h3 className="text-sm font-bold text-slate-900">No alerts yet</h3>
                 <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-                  New mutual likes, direct messages, free Virtual Zawadi gifts, and Ngao verification updates appear here in real time.
+                  New follows, post replies, event invites, mutual matches, and verification updates appear here in real time.
                 </p>
               </div>
             ) : (
-              notifications.map((item) => (
+              filteredNotifications.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -359,7 +476,15 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                     <p className="text-xs text-slate-600 mt-0.5 leading-snug">{item.body}</p>
                     {item.targetView && (
                       <span className="inline-block text-[11px] font-bold text-rose-600 mt-1">
-                        {item.targetView === AppView.VIBES ? 'Open Vibe Circles →' : 'Open View →'}
+                        {item.targetView === AppView.VIBES
+                          ? 'Open Vibe Circles →'
+                          : item.targetView === AppView.EVENTS
+                          ? 'Open Events →'
+                          : item.targetView === AppView.FEED
+                          ? 'Open Social Feed →'
+                          : item.targetView === AppView.PUBLIC_PROFILE
+                          ? 'View Member Profile →'
+                          : 'Open View →'}
                       </span>
                     )}
                   </div>

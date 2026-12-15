@@ -1,6 +1,7 @@
 import { initializeApp, getApps } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 
 const NAMED_DATABASE_ID = 'ai-studio-389731fa-e167-47fb-8cea-296d2b765f81';
 
@@ -84,15 +85,19 @@ async function runWithIdempotencyLock(
   }
 }
 
-// 1. Daily user, match, and activity metrics aggregation
+// 1. Daily user, match, and social network metrics aggregation
 export const aggregateDailyMetrics = onSchedule('0 2 * * *', async () => {
   const dateKey = todayKey();
   await runWithIdempotencyLock('DAILY_METRICS_AGGREGATION', dateKey, async () => {
-    const [usersAgg, verifAgg, matchAgg, circleAgg] = await Promise.all([
+    const [usersAgg, verifAgg, matchAgg, circleAgg, postsAgg, storiesAgg, eventsAgg, followsAgg] = await Promise.all([
       db.collection('users').count().get(),
       db.collection('users').where('isVerified', '==', true).count().get(),
       db.collection('matches').where('status', '==', 'MATCHED').count().get(),
       db.collection('circles').count().get(),
+      db.collection('posts').count().get(),
+      db.collection('stories').where('expiresAt', '>', Date.now()).count().get(),
+      db.collection('events').count().get(),
+      db.collection('follows').count().get(),
     ]);
     await db.collection('analyticsDaily').doc(dateKey).set(
       {
@@ -101,13 +106,17 @@ export const aggregateDailyMetrics = onSchedule('0 2 * * *', async () => {
         verifiedUsers: verifAgg.data().count,
         activeMatches: matchAgg.data().count,
         circlesCount: circleAgg.data().count,
+        socialPostsCount: postsAgg.data().count,
+        activeStoriesCount: storiesAgg.data().count,
+        eventsCount: eventsAgg.data().count,
+        followsCount: followsAgg.data().count,
         updatedAt: Date.now(),
       },
       { merge: true }
     );
     return {
       processedCount: usersAgg.data().count,
-      details: `Aggregated ${usersAgg.data().count} users and ${matchAgg.data().count} matches.`,
+      details: `Aggregated ${usersAgg.data().count} users, ${postsAgg.data().count} posts, and ${matchAgg.data().count} matches.`,
     };
   });
 });
@@ -133,7 +142,7 @@ export const nudgeInactiveAccounts = onSchedule('30 8 * * *', async () => {
         userId: uid,
         type: 'ACCOUNT',
         title: 'Complete your Pendo Ngao Profile',
-        body: 'Finish your bio and live selfie verification to boost trust and unlock better Kenyan matches.',
+        body: 'Finish your bio and live selfie verification to boost trust and unlock better connections.',
         read: false,
         dedupeKey: `nudge_${dateKey}`,
         createdAt: Date.now(),
@@ -224,9 +233,10 @@ export const retryFailedNotifications = onSchedule('*/15 * * * *', async () => {
 export const snapshotAnalyticsDaily = onSchedule('55 23 * * *', async () => {
   const dateKey = todayKey();
   await runWithIdempotencyLock('ANALYTICS_DAILY_SNAPSHOT', dateKey, async () => {
-    const [modPending, appealsPending, aiUsageSnap] = await Promise.all([
+    const [modPending, appealsPending, socialReportsOpen, aiUsageSnap] = await Promise.all([
       db.collection('moderationQueue').where('status', '==', 'PENDING_REVIEW').count().get(),
       db.collection('moderationAppeals').where('status', '==', 'PENDING').count().get(),
+      db.collection('socialReports').where('status', '==', 'OPEN').count().get(),
       db.collection('aiUsageLogs').orderBy('createdAt', 'desc').limit(200).get(),
     ]);
     let aiTotalTokens = 0;
@@ -238,7 +248,7 @@ export const snapshotAnalyticsDaily = onSchedule('55 23 * * *', async () => {
     await db.collection('analyticsDaily').doc(dateKey).set(
       {
         dateKey,
-        moderationPending: modPending.data().count,
+        moderationPending: modPending.data().count + socialReportsOpen.data().count,
         pendingAppeals: appealsPending.data().count,
         aiRequests: aiUsageSnap.size,
         aiTotalTokens,
@@ -299,3 +309,95 @@ export const checkSystemHealthAndAiCost = onSchedule('0 * * * *', async () => {
     };
   });
 });
+
+// 11. Stage 6: 24-Hour Expired Stories Cleanup
+export const cleanupExpiredStories = onSchedule('*/30 * * * *', async () => {
+  const slotKey = `${todayKey()}_${Math.floor(Date.now() / (30 * 60_000))}`;
+  await runWithIdempotencyLock('EXPIRED_STORIES_CLEANUP', slotKey, async () => {
+    const now = Date.now();
+    const expiredSnap = await db.collection('stories').where('expiresAt', '<=', now).limit(50).get();
+    let cleaned = 0;
+    for (const storyDoc of expiredSnap.docs) {
+      await storyDoc.ref.delete();
+      cleaned += 1;
+    }
+    return { processedCount: cleaned, details: `Removed ${cleaned} expired 24-hour Pendo stories.` };
+  });
+});
+
+// 12. Stage 6: Hashtag Usage Aggregation Refresh
+export const refreshHashtagTrending = onSchedule('0 */2 * * *', async () => {
+  const slotKey = new Date().toISOString().slice(0, 13);
+  await runWithIdempotencyLock('HASHTAG_TRENDING_REFRESH', slotKey, async () => {
+    const recentPosts = await db
+      .collection('posts')
+      .where('visibility', '==', 'PUBLIC')
+      .orderBy('createdAt', 'desc')
+      .limit(150)
+      .get();
+
+    const tagCounts = new Map<string, { count: number; lastUsedAt: number }>();
+    for (const postDoc of recentPosts.docs) {
+      const data = postDoc.data();
+      if (data?.removed === true) continue;
+      const tags = Array.isArray(data?.hashtags) ? data.hashtags : [];
+      const createdAt = Number(data?.createdAt || Date.now());
+      for (const raw of tags.slice(0, 10)) {
+        const clean = String(raw || '').toLowerCase().replace(/^#/, '').replace(/[^a-z0-9_]/g, '');
+        if (!clean || clean.length > 48) continue;
+        const prev = tagCounts.get(clean) || { count: 0, lastUsedAt: 0 };
+        tagCounts.set(clean, {
+          count: prev.count + 1,
+          lastUsedAt: Math.max(prev.lastUsedAt, createdAt),
+        });
+      }
+    }
+
+    let updated = 0;
+    for (const [tag, stats] of tagCounts.entries()) {
+      await db.collection('hashtags').doc(tag).set(
+        {
+          tag,
+          displayTag: `#${tag}`,
+          postsCount: stats.count,
+          lastUsedAt: stats.lastUsedAt,
+        },
+        { merge: true }
+      );
+      updated += 1;
+    }
+    return { processedCount: updated, details: `Recalculated ${updated} trending hashtags from public posts.` };
+  });
+});
+
+// 13. Stage 6 Triggers: Keep Author/Follow/Event Counters Synchronized
+export const onSocialPostCreated = onDocumentCreated(
+  { document: 'posts/{postId}', database: NAMED_DATABASE_ID },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data?.authorId) return;
+    await db.collection('users').doc(String(data.authorId)).set(
+      { postsCount: FieldValue.increment(1), updatedAt: Date.now() },
+      { merge: true }
+    );
+  }
+);
+
+export const onFollowChanged = onDocumentWritten(
+  { document: 'follows/{followId}', database: NAMED_DATABASE_ID },
+  async (event) => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (!before && after?.followingId) {
+      await db.collection('users').doc(String(after.followingId)).set(
+        { followersCount: FieldValue.increment(1) },
+        { merge: true }
+      );
+    } else if (before && !after && before.followingId) {
+      const targetRef = db.collection('users').doc(String(before.followingId));
+      const snap = await targetRef.get();
+      const nextCount = Math.max(0, Number(snap.data()?.followersCount || 1) - 1);
+      await targetRef.set({ followersCount: nextCount }, { merge: true });
+    }
+  }
+);

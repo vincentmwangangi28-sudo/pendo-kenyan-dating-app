@@ -127,7 +127,10 @@ function seoPrerenderPlugin(): Plugin {
 
         const routeEditorialHtml = renderEditorialBlocks(route, routeFaqs);
 
-        const html = rootBase
+        const html = (route.path === '/sw'
+          ? rootBase.replace(/<html\s+lang="[^"]*"/i, '<html lang="sw"')
+          : rootBase
+        )
           .replace(/<title>[\s\S]*?<\/title>/, `<title>${safeTitle}</title>`)
           .replace(
             /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/,
@@ -224,13 +227,13 @@ export default defineConfig({
         seoPrerenderPlugin(),
         VitePWA({
           injectRegister: 'script',
-          registerType: 'autoUpdate',
-          includeAssets: ['favicon.png', 'apple-touch-icon.png', 'icon.svg'],
+          registerType: 'prompt',
+          includeAssets: ['favicon.png', 'apple-touch-icon.png', 'icon.svg', 'offline.html'],
           manifest: {
             id: '/',
-            name: "Pendo | Kenya's #1 Dating & Matchmaking App",
+            name: 'Pendo — Verified 18+ Global Dating & Matchmaking App',
             short_name: 'Pendo',
-            description: 'Find authentic Kenyan singles for real relationships. Connect with verified matches through voice lounges and safe video dates on Pendo.',
+            description: 'Meet verified 18+ singles in Kenya and worldwide for real relationships. Safe onboarding, intentional matching, and community circles — 100% free.',
             theme_color: '#be123c',
             background_color: '#faf8f5',
             display: 'standalone',
@@ -265,6 +268,7 @@ export default defineConfig({
               /^\/sitemaps\//i,
               /^\/sitemap.*\.xml$/i,
               /^\/robots\.txt$/i,
+              /^\/offline\.html$/i,
               /^\/llms\.txt$/i,
               /^\/ai-catalog\.json$/i,
               /^\/manifest\.webmanifest$/i,
@@ -273,6 +277,30 @@ export default defineConfig({
               /^\/[a-z0-9]{20,}\.txt$/i,
             ],
             runtimeCaching: [
+              {
+                urlPattern: /^\/api\/.*/i,
+                handler: 'NetworkOnly',
+              },
+              {
+                urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
+                handler: 'NetworkOnly',
+              },
+              {
+                urlPattern: /^https:\/\/firebasestorage\.googleapis\.com\/.*/i,
+                handler: 'NetworkOnly',
+              },
+              {
+                urlPattern: /^https:\/\/storage\.googleapis\.com\/.*/i,
+                handler: 'NetworkOnly',
+              },
+              {
+                urlPattern: /^https:\/\/identitytoolkit\.googleapis\.com\/.*/i,
+                handler: 'NetworkOnly',
+              },
+              {
+                urlPattern: /^https:\/\/securetoken\.googleapis\.com\/.*/i,
+                handler: 'NetworkOnly',
+              },
               {
                 urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
                 handler: 'CacheFirst',

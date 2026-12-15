@@ -50,6 +50,7 @@ const GUIDE_PATHS = new Set<string>([
   '/online-dating-tips-kenya',
   '/whatsapp-dating-groups-kenya-alternative',
   '/alika-rafiki',
+  '/sw',
 ]);
 
 export const SITEMAP_SEGMENTS: SitemapSegmentMeta[] = [

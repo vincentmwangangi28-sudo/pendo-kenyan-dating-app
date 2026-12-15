@@ -25,21 +25,37 @@ import {
   Plus,
   Clock,
   Eye,
+  FolderOpen,
+  Lock,
+  HardDrive,
 } from 'lucide-react';
 import { useToast } from './ui/ToastProvider';
 import { SafeAvatar } from './ui/SafeAvatar';
 import { blobToBoundedAudioDataUrl } from '../services/mediaUtils';
-import { auth, deleteStorageFileByUrl, uploadProfilePhotoToStorage } from '../services/firebase';
+import { auth, deleteStorageFileByUrl, uploadProfilePhotoToStorage, USER_STORAGE_QUOTA_BYTES } from '../services/firebase';
 import { calculateProfileCompletion } from '../src/lib/trustScore';
 import { submitNgaoVerificationRequest } from '../services/pendoDataService';
 import { callProfileAiAssist } from '../services/stage3Service';
-import type { ProfileAssistMode, ProfileAssistResult } from '../types';
+import { PhotoAlbumsGallery } from './PhotoAlbumsGallery';
+import { fetchMutedUserIds, unmuteUser } from '../services/socialService';
+import type { ProfileAssistMode, ProfileAssistResult, ProfilePromptItem } from '../types';
+import type { LegalTab } from './LegalSupportModal';
+import { useLanguage } from '../src/contexts/LanguageContext';
+import {
+  GLOBAL_COUNTRIES,
+  GLOBAL_LANGUAGES,
+  CONNECTION_INTENTS,
+  CURATED_PROFILE_PROMPTS,
+  inferCountryFromCity,
+  getCitiesForCountry,
+  getApproximateCoordsForLocation,
+} from '../src/lib/globalLocations';
 
 interface ProfileSetupProps {
   initialProfile: UserProfile;
   onSave: (profile: UserProfile) => void;
   onOpenSettings?: () => void;
-  onOpenLegal?: (tab: 'PRIVACY' | 'TERMS' | 'SAFETY' | 'SUPPORT') => void;
+  onOpenLegal?: (tab: LegalTab) => void;
 }
 
 export const KENYAN_CITIES = [
@@ -81,9 +97,12 @@ export const INTERESTS_LIST = [
   "Soft Life", "Fine Dining", "Road Trips", "Gym & Fitness", "Brunch", "Jazz & Wine"
 ];
 
-const LANGUAGES_LIST = [
-  "English", "Swahili", "Sheng", "Kikuyu", "Luo", "Kamba", "Kalenjin", "Luhya", "Kisii"
-];
+const LANGUAGES_LIST = Array.from(
+  new Set([
+    "English", "Kiswahili", "Swahili", "Sheng", "Kikuyu", "Luo", "Kamba", "Kalenjin", "Luhya", "Kisii",
+    ...GLOBAL_LANGUAGES,
+  ])
+);
 
 const VERIFICATION_GESTURES = [
   { id: 'peace', label: 'Peace Sign ✌️', icon: '✌️' },
@@ -99,10 +118,13 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   onOpenLegal,
 }) => {
   const toast = useToast();
+  const { t, language } = useLanguage();
   const [profile, setProfile] = useState<UserProfile>(() => ({
     ...initialProfile,
+    country: initialProfile?.country || inferCountryFromCity(initialProfile?.location),
     interests: initialProfile?.interests || [],
     languages: initialProfile?.languages || [],
+    prompts: initialProfile?.prompts || [],
     photoUrls: initialProfile?.photoUrls || (initialProfile?.photoUrl ? [initialProfile.photoUrl] : []),
   }));
   const [ageAttested, setAgeAttested] = useState<boolean>(initialProfile?.ageAttested18Plus !== false);
@@ -116,6 +138,11 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   const [gettingLocation, setGettingLocation] = useState(false);
   const [usingGps, setUsingGps] = useState(initialProfile.locationPrivacyMode === 'PRECISE' && !!initialProfile.coordinates);
   const [showGpsTooltip, setShowGpsTooltip] = useState(false);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [activeProfileTab, setActiveProfileTab] = useState<'DETAILS' | 'ALBUMS' | 'SOCIAL_PRIVACY'>('DETAILS');
+  const [mutedIdsList, setMutedIdsList] = useState<string[]>(initialProfile?.mutedUserIds || []);
+  const [draftPromptQuestion, setDraftPromptQuestion] = useState<string>(CURATED_PROFILE_PROMPTS[0]);
+  const [draftPromptAnswer, setDraftPromptAnswer] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
@@ -133,6 +160,43 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const completion = calculateProfileCompletion(profile);
+  const activeCountry = profile.country || inferCountryFromCity(profile.location);
+  const availableCitiesForCountry = activeCountry === 'Kenya'
+    ? Array.from(new Set([...KENYAN_CITIES, ...getCitiesForCountry('Kenya')]))
+    : getCitiesForCountry(activeCountry);
+
+  const resolvedUid = auth.currentUser?.uid || profile.uid || 'guest_user';
+  const storageUsedBytes = profile.storageUsedBytes || 0;
+  const storagePercent = Math.min(100, Math.round((storageUsedBytes / USER_STORAGE_QUOTA_BYTES) * 100));
+
+  React.useEffect(() => {
+    if (activeProfileTab !== 'SOCIAL_PRIVACY' || !auth.currentUser || auth.currentUser.isAnonymous) return;
+    fetchMutedUserIds(auth.currentUser.uid)
+      .then((ids) => {
+        if (ids.length > 0) setMutedIdsList(ids);
+      })
+      .catch(() => {});
+  }, [activeProfileTab]);
+
+  React.useEffect(() => {
+    if (!showPreviewModal && !showVerificationModal && !showGpsTooltip) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showPreviewModal) setShowPreviewModal(false);
+        if (showGpsTooltip) setShowGpsTooltip(false);
+        if (showVerificationModal) {
+          if (videoRef.current && videoRef.current.srcObject) {
+            const stream = videoRef.current.srcObject as MediaStream;
+            stream.getTracks().forEach(track => track.stop());
+          }
+          setShowVerificationModal(false);
+          setVerificationStep('idle');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPreviewModal, showVerificationModal, showGpsTooltip]);
 
   const handleInterestToggle = (interest: string) => {
     setProfile(prev => {
@@ -330,6 +394,25 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
     fileInputRef.current?.click();
   };
 
+  const handleCountryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const nextCountry = e.target.value;
+    const countryCities = nextCountry === 'Kenya'
+      ? Array.from(new Set([...KENYAN_CITIES, ...getCitiesForCountry('Kenya')]))
+      : getCitiesForCountry(nextCountry);
+    const nextCity = countryCities[0] || profile.location || '';
+    let newCoords = profile.coordinates;
+    if (!usingGps && nextCity) {
+      const approx = getApproximateCoordsForLocation(nextCity, nextCountry);
+      newCoords = { latitude: approx.lat, longitude: approx.lng };
+    }
+    setProfile({
+      ...profile,
+      country: nextCountry,
+      location: nextCity,
+      coordinates: newCoords,
+    });
+  };
+
   const handleCityChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const city = e.target.value;
     let newCoords = profile.coordinates;
@@ -340,6 +423,9 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
           latitude: CITY_COORDINATES[city].lat,
           longitude: CITY_COORDINATES[city].lng
         };
+      } else if (city) {
+        const approx = getApproximateCoordsForLocation(city, activeCountry);
+        newCoords = { latitude: approx.lat, longitude: approx.lng };
       } else {
         newCoords = undefined;
       }
@@ -350,6 +436,26 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
       location: city,
       coordinates: newCoords
     });
+  };
+
+  const handleAddPrompt = () => {
+    const cleanAnswer = draftPromptAnswer.trim().slice(0, 240);
+    if (!cleanAnswer) return;
+    setProfile((prev) => {
+      const existing = prev.prompts || [];
+      const filtered = existing.filter((p) => p.question !== draftPromptQuestion);
+      const next: ProfilePromptItem[] = [...filtered, { question: draftPromptQuestion, answer: cleanAnswer }].slice(0, 3);
+      return { ...prev, prompts: next };
+    });
+    setDraftPromptAnswer('');
+    toast.success('Profile prompt added.');
+  };
+
+  const handleRemovePrompt = (question: string) => {
+    setProfile((prev) => ({
+      ...prev,
+      prompts: (prev.prompts || []).filter((p) => p.question !== question),
+    }));
   };
 
   const handleGetLocation = () => {
@@ -539,17 +645,27 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
   return (
     <div className="max-w-lg mx-auto p-6 pb-24">
       <div className="text-center mb-6">
-        <h2 className="text-2xl font-bold text-slate-900">Your Pendo Profile</h2>
-        <p className="text-slate-500 text-sm">Keep your details honest and complete for stronger Kenyan matches.</p>
+        <h2 className="text-2xl font-bold text-slate-900">{t.profileTitle}</h2>
+        <p className="text-slate-600 text-sm">{t.profileSubtitle}</p>
       </div>
 
-      {/* Profile Completion Meter */}
-      <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-            Profile Completion
-          </span>
-          <span className="text-sm font-black text-rose-600">{completion.percent}%</span>
+      {/* Profile Completion Meter + Preview Action */}
+      <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              {t.dashboardProfileStrength}
+            </span>
+            <span className="ml-2 text-sm font-black text-rose-600 tabular-nums">{completion.percent}%</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPreviewModal(true)}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Eye size={14} aria-hidden="true" />
+            <span>{t.profilePreviewBtn}</span>
+          </button>
         </div>
         <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
           <div
@@ -558,12 +674,242 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
           />
         </div>
         {completion.missingLabels.length > 0 && (
-          <p className="text-[11px] text-slate-500 mt-2">
-            Next to boost visibility: <span className="font-semibold text-slate-700">{completion.missingLabels.slice(0, 2).join(' · ')}</span>
+          <p className="text-[11px] text-slate-600">
+            Next to boost visibility: <span className="font-semibold text-slate-800">{completion.missingLabels.slice(0, 2).join(' · ')}</span>
           </p>
         )}
       </div>
 
+      {/* Section Tabs: Profile Details / Photo Albums / Social Privacy & Storage */}
+      <div className="mb-6 grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-2xl" role="tablist" aria-label="Profile sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeProfileTab === 'DETAILS'}
+          onClick={() => setActiveProfileTab('DETAILS')}
+          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+            activeProfileTab === 'DETAILS' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Profile Details
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeProfileTab === 'ALBUMS'}
+          onClick={() => setActiveProfileTab('ALBUMS')}
+          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+            activeProfileTab === 'ALBUMS' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <FolderOpen size={14} aria-hidden="true" />
+          <span>Photo Albums</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeProfileTab === 'SOCIAL_PRIVACY'}
+          onClick={() => setActiveProfileTab('SOCIAL_PRIVACY')}
+          className={`min-h-[44px] px-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+            activeProfileTab === 'SOCIAL_PRIVACY' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Lock size={14} aria-hidden="true" />
+          <span>Social Privacy</span>
+        </button>
+      </div>
+
+      {activeProfileTab === 'ALBUMS' && (
+        <div className="mb-6">
+          <PhotoAlbumsGallery
+            ownerId={resolvedUid}
+            ownerName={profile.name || 'You'}
+            viewerId={resolvedUid}
+            viewerName={profile.name || 'You'}
+            isOwner={true}
+            currentUserStorageBytes={storageUsedBytes}
+            defaultVisibility={profile.albumVisibilityDefault || 'PUBLIC'}
+            onSetProfilePhoto={(url) => {
+              setProfile((prev) => ({
+                ...prev,
+                photoUrl: url,
+                photoUrls: Array.from(new Set([url, ...(prev.photoUrls || [])])).slice(0, 6),
+              }));
+              toast.success('Profile photo updated! Click Save in Profile Details to persist.');
+            }}
+            onNotify={(msg, tone) => {
+              if (tone === 'error') toast.error(msg);
+              else if (tone === 'info') toast.info(msg);
+              else toast.success(msg);
+            }}
+          />
+        </div>
+      )}
+
+      {activeProfileTab === 'SOCIAL_PRIVACY' && (
+        <div className="mb-6 space-y-5">
+          {/* 250 MB Media Storage Meter */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                <HardDrive size={15} className="text-rose-600" aria-hidden="true" />
+                Media Storage Quota
+              </span>
+              <span className="text-xs font-mono font-bold tabular-nums text-slate-700">
+                {(storageUsedBytes / (1024 * 1024)).toFixed(1)} MB / 250 MB
+              </span>
+            </div>
+            <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  storagePercent > 90 ? 'bg-rose-600' : 'bg-emerald-500'
+                }`}
+                style={{ width: `${storagePercent}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Covers profile photos, feed attachments, stories, and albums. 100% free on Pendo.
+            </p>
+          </div>
+
+          {/* Default Privacy Settings */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+            <h3 className="text-sm font-extrabold text-slate-900">Social Visibility &amp; Tagging Defaults</h3>
+
+            <div>
+              <label htmlFor="privacy-posts-default" className="block text-xs font-bold text-slate-700 mb-1">
+                Default Post Visibility
+              </label>
+              <select
+                id="privacy-posts-default"
+                value={profile.profilePostVisibility || 'PUBLIC'}
+                onChange={(e) =>
+                  setProfile((prev) => ({
+                    ...prev,
+                    profilePostVisibility: e.target.value as 'PUBLIC' | 'CONNECTIONS',
+                  }))
+                }
+                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+              >
+                <option value="PUBLIC">Public (Discoverable on Social Feed)</option>
+                <option value="CONNECTIONS">Connections Only</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="privacy-stories-default" className="block text-xs font-bold text-slate-700 mb-1">
+                Default 24h Story Visibility
+              </label>
+              <select
+                id="privacy-stories-default"
+                value={profile.storyVisibilityDefault || 'PUBLIC'}
+                onChange={(e) =>
+                  setProfile((prev) => ({
+                    ...prev,
+                    storyVisibilityDefault: e.target.value as 'PUBLIC' | 'CONNECTIONS' | 'FOLLOWERS',
+                  }))
+                }
+                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+              >
+                <option value="PUBLIC">Public</option>
+                <option value="FOLLOWERS">Followers</option>
+                <option value="CONNECTIONS">Connections Only</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="privacy-albums-default" className="block text-xs font-bold text-slate-700 mb-1">
+                Default Photo Album Visibility
+              </label>
+              <select
+                id="privacy-albums-default"
+                value={profile.albumVisibilityDefault || 'PUBLIC'}
+                onChange={(e) =>
+                  setProfile((prev) => ({
+                    ...prev,
+                    albumVisibilityDefault: e.target.value as 'PUBLIC' | 'CONNECTIONS' | 'PRIVATE',
+                  }))
+                }
+                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+              >
+                <option value="PUBLIC">Public Gallery</option>
+                <option value="CONNECTIONS">Connections Only</option>
+                <option value="PRIVATE">Private (Only Me)</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <div>
+                <p className="text-xs font-bold text-slate-900">Allow Connections to Tag Me</p>
+                <p className="text-[11px] text-slate-500">Only accepted connections can tag your profile in posts.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={profile.allowTagging !== false}
+                aria-label="Allow Connections to Tag Me"
+                onClick={() =>
+                  setProfile((prev) => ({ ...prev, allowTagging: prev.allowTagging === false }))
+                }
+                className={`min-h-[44px] min-w-[68px] px-3 rounded-xl text-xs font-extrabold cursor-pointer ${
+                  profile.allowTagging !== false ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {profile.allowTagging !== false ? 'Allowed' : 'Off'}
+              </button>
+            </div>
+          </div>
+
+          {/* Muted Accounts */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5">
+            <h3 className="text-sm font-extrabold text-slate-900">Muted Accounts ({mutedIdsList.length})</h3>
+            {mutedIdsList.length === 0 ? (
+              <p className="text-xs text-slate-500">You have not muted any accounts.</p>
+            ) : (
+              <div className="space-y-2">
+                {mutedIdsList.map((mId) => (
+                  <div key={mId} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <span className="text-xs font-mono text-slate-700 truncate">{mId}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await unmuteUser(resolvedUid, mId);
+                        setMutedIdsList((prev) => prev.filter((id) => id !== mId));
+                        setProfile((prev) => ({
+                          ...prev,
+                          mutedUserIds: (prev.mutedUserIds || []).filter((id) => id !== mId),
+                        }));
+                        toast.info('Account unmuted.');
+                      }}
+                      className="min-h-[36px] px-3 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Unmute
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <Button
+            onClick={() => {
+              onSave({
+                ...profile,
+                country: activeCountry,
+                preferredLanguage: language,
+                ageVerified: true,
+                ageAttested18Plus: true,
+                profileCompletionPercent: completion.percent,
+              });
+            }}
+            className="w-full"
+          >
+            Save Social Privacy Preferences
+          </Button>
+        </div>
+      )}
+
+      {activeProfileTab === 'DETAILS' && (
       <div className="space-y-6">
         {/* Primary Photo Upload */}
         <div className="flex flex-col items-center gap-3">
@@ -625,7 +971,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 {(profile.photoUrls || []).map((url, idx) => (
                   <div key={`${idx}_${url.slice(0, 24)}`} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-                    <img src={url} alt={`Gallery ${idx + 1}`} className="w-full h-full object-cover" />
+                    <img src={url} alt={`Profile gallery photo ${idx + 1}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                     <button
                       type="button"
                       onClick={() => handleRemoveGalleryPhoto(url)}
@@ -828,15 +1174,52 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
             </select>
           </div>
 
-          {/* Enhanced Location Section */}
+          <div>
+            <label htmlFor="profile-connection-intent" className="block text-sm font-medium text-slate-700 mb-1">
+              {t.discoveryIntentLabel}
+            </label>
+            <select
+              id="profile-connection-intent"
+              value={profile.connectionIntent || ''}
+              onChange={(e) => setProfile({ ...profile, connectionIntent: e.target.value })}
+              className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none bg-white"
+            >
+              <option value="">Select Connection Intent...</option>
+              {CONNECTION_INTENTS.map((intent) => (
+                <option key={intent} value={intent}>{intent}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Global Location Section */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
             <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <MapPin size={16} className="text-rose-500" aria-hidden="true" /> Location Details
+              <MapPin size={16} className="text-rose-500" aria-hidden="true" /> Global Location Details
             </h3>
             
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label htmlFor="profile-city" className="block text-xs font-medium text-slate-700 mb-1">City</label>
+                <label htmlFor="profile-country" className="block text-xs font-medium text-slate-700 mb-1">
+                  {t.discoveryCountryLabel}
+                </label>
+                <select
+                  id="profile-country"
+                  value={activeCountry}
+                  onChange={handleCountryChange}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none bg-white text-sm"
+                >
+                  {GLOBAL_COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.name}>{c.name}</option>
+                  ))}
+                  {!GLOBAL_COUNTRIES.some((c) => c.name === activeCountry) && (
+                    <option value={activeCountry}>{activeCountry}</option>
+                  )}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="profile-city" className="block text-xs font-medium text-slate-700 mb-1">
+                  {t.discoveryCityLabel}
+                </label>
                 <select 
                   id="profile-city"
                   value={profile.location}
@@ -844,9 +1227,12 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none bg-white text-sm"
                 >
                   <option value="">Select...</option>
-                  {KENYAN_CITIES.map(city => (
+                  {availableCitiesForCountry.map(city => (
                     <option key={city} value={city}>{city}</option>
                   ))}
+                  {profile.location && !availableCitiesForCountry.includes(profile.location) && (
+                    <option value={profile.location}>{profile.location}</option>
+                  )}
                 </select>
               </div>
               <div>
@@ -856,7 +1242,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
                   type="text"
                   value={profile.neighborhood || ''}
                   onChange={(e) => setProfile({...profile, neighborhood: e.target.value})}
-                  placeholder="e.g. Westlands, Kilimani..."
+                  placeholder="e.g. Westlands, Soho..."
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 outline-none bg-white text-sm"
                 />
               </div>
@@ -1135,17 +1521,84 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
             {INTERESTS_LIST.map(interest => (
               <button
                 key={interest}
+                type="button"
                 onClick={() => handleInterestToggle(interest)}
-                className={`px-4 py-2 rounded-full text-sm transition-all ${
+                className={`px-4 py-2 rounded-full text-sm transition-all cursor-pointer ${
                   (profile.interests || []).includes(interest)
                     ? 'bg-rose-600 text-white shadow-md'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
               >
                 {interest}
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Profile Prompts (Up to 3 Authentic Conversation Starters) */}
+        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">{t.profilePromptsTitle}</h3>
+            <p className="text-xs text-slate-600">{t.profilePromptsSubtitle}</p>
+          </div>
+
+          {(profile.prompts || []).length > 0 && (
+            <div className="space-y-2">
+              {(profile.prompts || []).map((prompt) => (
+                <div key={prompt.question} className="bg-white border border-slate-200 rounded-xl p-3 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-rose-700">{prompt.question}</p>
+                    <p className="text-xs text-slate-800 mt-0.5 leading-relaxed">{prompt.answer}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePrompt(prompt.question)}
+                    aria-label={`Remove prompt ${prompt.question}`}
+                    className="p-1.5 text-slate-500 hover:text-rose-600 rounded-lg cursor-pointer shrink-0"
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(profile.prompts || []).length < 3 && (
+            <div className="space-y-2 pt-1">
+              <label htmlFor="profile-prompt-question" className="block text-xs font-semibold text-slate-700">
+                Choose a prompt ({(profile.prompts || []).length}/3)
+              </label>
+              <select
+                id="profile-prompt-question"
+                value={draftPromptQuestion}
+                onChange={(e) => setDraftPromptQuestion(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 outline-none focus:border-rose-500"
+              >
+                {CURATED_PROFILE_PROMPTS.map((q) => (
+                  <option key={q} value={q}>{q}</option>
+                ))}
+              </select>
+              <label htmlFor="profile-prompt-answer" className="sr-only">Prompt Answer</label>
+              <textarea
+                id="profile-prompt-answer"
+                rows={2}
+                maxLength={240}
+                value={draftPromptAnswer}
+                onChange={(e) => setDraftPromptAnswer(e.target.value)}
+                placeholder="Write a genuine, concise response (max 240 chars)..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 outline-none focus:border-rose-500"
+              />
+              <button
+                type="button"
+                onClick={handleAddPrompt}
+                disabled={!draftPromptAnswer.trim()}
+                className="min-h-[38px] px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>Add Prompt</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Mobile Data Saver Mode (Safaricom / Airtel Low-Data Toggle) */}
@@ -1244,6 +1697,8 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
             setValidationError(null);
             onSave({
               ...profile,
+              country: activeCountry,
+              preferredLanguage: language,
               name: cleanName,
               ageVerified: true,
               ageAttested18Plus: true,
@@ -1255,7 +1710,7 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
           }}
           className="w-full mt-2"
         >
-          Save & Start Matching
+          {t.profileSaveBtn}
         </Button>
 
         {(onOpenSettings || onOpenLegal) && (
@@ -1283,10 +1738,118 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({
           </div>
         )}
       </div>
+      )}
+
+      {/* Public Profile Preview Modal */}
+      {showPreviewModal && (
+        <div
+          className="fixed inset-0 z-[130] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.profilePreviewTitle}
+          onClick={() => setShowPreviewModal(false)}
+        >
+          <div
+            className="bg-white w-full max-w-md max-h-[88vh] rounded-3xl overflow-hidden shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative h-60 bg-slate-200 shrink-0">
+              <SafeAvatar
+                src={profile.photoUrl}
+                name={profile.name || 'Pendo Member'}
+                className="w-full h-full object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPreviewModal(false)}
+                aria-label="Close Public Profile Preview"
+                className="absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-full bg-slate-900/75 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+              <span className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-[11px] font-bold">
+                {t.profilePreviewTitle}
+              </span>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-xl font-black text-slate-900">
+                    {profile.name || 'Your Name'}, {profile.age || 18}
+                  </h3>
+                  {profile.isVerified ? (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                      Ngao Verified
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold">
+                      {verifStatus === 'PENDING' ? 'Verification Pending' : 'Unverified'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-600 mt-1">
+                  {profile.location || 'City'}, {activeCountry}
+                  {profile.neighborhood ? ` · ${profile.neighborhood}` : ''}
+                  {profile.connectionIntent ? ` · ${profile.connectionIntent}` : ''}
+                </p>
+              </div>
+
+              <p className="text-sm text-slate-700 leading-relaxed">{profile.bio || 'No bio added yet.'}</p>
+
+              {(profile.prompts || []).length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Prompts</p>
+                  {(profile.prompts || []).map((p) => (
+                    <div key={p.question} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <p className="text-[11px] font-bold text-rose-700">{p.question}</p>
+                      <p className="text-xs text-slate-800 mt-0.5">{p.answer}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(profile.photoUrls || []).length > 1 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {(profile.photoUrls || []).map((url, idx) => (
+                    <SafeAvatar
+                      key={idx}
+                      src={url}
+                      name={`${profile.name || 'Profile'} ${idx + 1}`}
+                      loading="lazy"
+                      className="w-full aspect-square rounded-xl object-cover border border-slate-200"
+                    />
+                  ))}
+                </div>
+              )}
+
+              {(profile.languages || []).length > 0 && (
+                <p className="text-xs text-slate-700">
+                  <span className="font-bold text-slate-900">Languages:</span> {profile.languages.join(' · ')}
+                </p>
+              )}
+
+              {(profile.interests || []).length > 0 && (
+                <p className="text-xs text-slate-700">
+                  <span className="font-bold text-slate-900">Interests:</span> {profile.interests.join(' · ')}
+                </p>
+              )}
+
+              <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-3">
+                Private privacy guard: email, birth year, GPS coordinates, and selfie files never appear publicly.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Verification Modal */}
       {showVerificationModal && (
-        <div className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-6 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ngao Live Selfie Verification"
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-6 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]"
+        >
           <div className="w-full max-w-sm bg-white rounded-3xl overflow-hidden relative shadow-2xl">
             <button type="button" onClick={closeVerification} aria-label="Close selfie verification" className="absolute top-4 right-4 z-10 p-2 bg-black/40 hover:bg-black/60 rounded-full text-white transition-colors cursor-pointer">
               <X size={20} aria-hidden="true" />

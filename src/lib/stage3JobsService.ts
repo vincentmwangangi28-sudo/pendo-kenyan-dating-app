@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AnalyticsDailySnapshot,
+  AnalyticsDateRange,
   AnalyticsSummaryReport,
   AppNotification,
+  BackupManifestReport,
   HealthSubsystemCheck,
   JobExecutionRecord,
   JobName,
@@ -11,6 +13,7 @@ import type {
   SystemHealthReport,
 } from '../../types.ts';
 import { addUserNotification, listSupportTickets, listUserReports } from '../db/ledger.ts';
+import { inferCountryFromCity } from './globalLocations.ts';
 import { getAiConfig, getAiMetricsSummary } from './stage3AiService.ts';
 
 export const ALL_SCHEDULED_JOBS: Array<{
@@ -387,8 +390,8 @@ export async function runScheduledJob(
     switch (jobName) {
       case 'DAILY_METRICS_AGGREGATION':
       case 'ANALYTICS_DAILY_SNAPSHOT': {
-        const snap = await computeAnalyticsSnapshot(dateKey, adminDb);
-        analyticsSnapshots.set(dateKey, snap);
+        const { snapshot: snap } = await computeAnalyticsSnapshot(dateKey, adminDb);
+        analyticsSnapshots.set(`${dateKey}:ALL`, snap);
         processedCount = 1;
         details = `Computed analytics snapshot ${dateKey}: users=${snap.totalUsers}, verified=${snap.verifiedUsers}, aiReq=${snap.aiRequests}.`;
         break;
@@ -558,8 +561,12 @@ export function listJobExecutions(limit = 50): JobExecutionRecord[] {
 
 async function computeAnalyticsSnapshot(
   dateKey: string,
-  adminDb: FirebaseFirestore.Firestore | null
-): Promise<AnalyticsDailySnapshot> {
+  adminDb: FirebaseFirestore.Firestore | null,
+  countryFilter = 'ALL'
+): Promise<{
+  snapshot: AnalyticsDailySnapshot;
+  countryBreakdown: { country: string; users: number; verified: number }[];
+}> {
   const ai = getAiMetricsSummary();
   const failedJobs = jobExecutionHistory.filter((j) => j.status === 'FAILED').length;
   const failedNotifications = deliveryStore.filter((d) => d.status === 'FAILED').length;
@@ -580,56 +587,139 @@ async function computeAnalyticsSnapshot(
     pendingAppeals: 0,
     failedJobs,
     failedNotifications,
+    completedProfiles: 0,
+    avgCompletionPercent: 0,
+    countryBreakdown: {},
     updatedAt: Date.now(),
   };
 
-  if (!adminDb) return base;
+  const countryBreakdown: { country: string; users: number; verified: number }[] = [];
+
+  if (!adminDb) {
+    return { snapshot: base, countryBreakdown };
+  }
 
   try {
-    const [usersSnap, matchesSnap, circlesSnap, modSnap, appealsSnap] = await Promise.all([
-      adminDb.collection('users').count().get(),
+    const [usersListSnap, matchesSnap, circlesSnap, modSnap, appealsSnap] = await Promise.all([
+      adminDb.collection('users').limit(500).get(),
       adminDb.collection('matches').where('status', '==', 'MATCHED').count().get(),
       adminDb.collection('circles').count().get(),
       adminDb.collection('moderationQueue').where('status', '==', 'PENDING_REVIEW').count().get(),
       adminDb.collection('moderationAppeals').where('status', '==', 'PENDING').count().get(),
     ]);
-    base.totalUsers = usersSnap.data().count;
+
     base.activeMatches = matchesSnap.data().count;
     base.circlesCount = circlesSnap.data().count;
     base.moderationPending = openReports + modSnap.data().count;
     base.pendingAppeals = appealsSnap.data().count;
 
-    const verifSnap = await adminDb.collection('users').where('isVerified', '==', true).count().get();
-    base.verifiedUsers = verifSnap.data().count;
-    const suspSnap = await adminDb.collection('users').where('suspended', '==', true).count().get();
-    base.suspendedUsers = suspSnap.data().count;
+    const byCountry = new Map<string, { users: number; verified: number }>();
+    let filteredTotal = 0;
+    let filteredVerified = 0;
+    let filteredSuspended = 0;
+    let filteredCompleted = 0;
+    let completionSum = 0;
+
+    for (const d of usersListSnap.docs) {
+      const data = d.data() || {};
+      const resolvedCountry = inferCountryFromCity(
+        typeof data.location === 'string' ? data.location : undefined,
+        typeof data.country === 'string' ? data.country : undefined
+      );
+      const isVerified = Boolean(data.isVerified);
+      const isSuspended = Boolean(data.suspended);
+      const completion =
+        typeof data.profileCompletionPercent === 'number'
+          ? Math.max(0, Math.min(100, data.profileCompletionPercent))
+          : 0;
+
+      const entry = byCountry.get(resolvedCountry) || { users: 0, verified: 0 };
+      entry.users += 1;
+      if (isVerified) entry.verified += 1;
+      byCountry.set(resolvedCountry, entry);
+
+      if (countryFilter === 'ALL' || resolvedCountry.toLowerCase() === countryFilter.toLowerCase()) {
+        filteredTotal += 1;
+        if (isVerified) filteredVerified += 1;
+        if (isSuspended) filteredSuspended += 1;
+        if (completion >= 80) filteredCompleted += 1;
+        completionSum += completion;
+      }
+    }
+
+    const breakdownObj: Record<string, number> = {};
+    for (const [country, stats] of Array.from(byCountry.entries()).sort((a, b) => b[1].users - a[1].users)) {
+      breakdownObj[country] = stats.users;
+      countryBreakdown.push({ country, users: stats.users, verified: stats.verified });
+    }
+
+    base.totalUsers = filteredTotal;
+    base.verifiedUsers = filteredVerified;
+    base.suspendedUsers = filteredSuspended;
+    base.completedProfiles = filteredCompleted;
+    base.avgCompletionPercent = filteredTotal > 0 ? Math.round(completionSum / filteredTotal) : 0;
+    base.countryBreakdown = breakdownObj;
   } catch {
     // Graceful fallback when Firestore Admin IAM is unavailable in Starter preview
   }
 
-  return base;
+  return { snapshot: base, countryBreakdown };
 }
 
 export async function getServerAnalyticsSummary(
-  period: 'DAILY' | 'WEEKLY' | 'MONTHLY' = 'DAILY'
+  period: 'DAILY' | 'WEEKLY' | 'MONTHLY' = 'DAILY',
+  dateRange?: AnalyticsDateRange,
+  country = 'ALL'
 ): Promise<AnalyticsSummaryReport> {
   const today = getDateKey();
+  const normalizedCountry = country && country.trim() ? country.trim() : 'ALL';
   const adminDb = await tryGetAdminFirestore();
-  const latest = await computeAnalyticsSnapshot(today, adminDb);
-  analyticsSnapshots.set(today, latest);
+  const { snapshot: latest, countryBreakdown } = await computeAnalyticsSnapshot(
+    today,
+    adminDb,
+    normalizedCountry
+  );
+  analyticsSnapshots.set(`${today}:${normalizedCountry}`, latest);
 
-  const days = period === 'MONTHLY' ? 30 : period === 'WEEKLY' ? 7 : 1;
-  const snapshots = Array.from(analyticsSnapshots.values())
+  const rangeDays =
+    dateRange === '90d'
+      ? 90
+      : dateRange === '30d'
+      ? 30
+      : dateRange === '7d'
+      ? 7
+      : period === 'MONTHLY'
+      ? 30
+      : period === 'WEEKLY'
+      ? 7
+      : 1;
+
+  const snapshots = Array.from(analyticsSnapshots.entries())
+    .filter(([key]) => key.endsWith(`:${normalizedCountry}`) || !key.includes(':'))
+    .map(([, snap]) => snap)
     .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
-    .slice(-days);
+    .slice(-rangeDays);
 
   return {
     period,
+    dateRange: dateRange || (period === 'MONTHLY' ? '30d' : '7d'),
+    countryFilter: normalizedCountry,
     generatedAt: Date.now(),
     latest,
     snapshots,
+    countryBreakdown,
     aiMetrics: getAiMetricsSummary(),
   };
+}
+
+function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  // Neutralize CSV formula injection (Excel/Sheets)
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\n\r]/.test(neutralized)) {
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  }
+  return neutralized;
 }
 
 export function buildAnalyticsCsv(report: AnalyticsSummaryReport): string {
@@ -648,6 +738,9 @@ export function buildAnalyticsCsv(report: AnalyticsSummaryReport): string {
     'pendingAppeals',
     'failedJobs',
     'failedNotifications',
+    'countryFilter',
+    'completedProfiles',
+    'avgCompletionPercent',
   ];
   const rows = (report.snapshots.length > 0 ? report.snapshots : [report.latest]).map((s) =>
     [
@@ -665,9 +758,54 @@ export function buildAnalyticsCsv(report: AnalyticsSummaryReport): string {
       s.pendingAppeals,
       s.failedJobs,
       s.failedNotifications,
-    ].join(',')
+      report.countryFilter || 'ALL',
+      s.completedProfiles ?? 0,
+      s.avgCompletionPercent ?? 0,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
   );
   return `${headers.join(',')}\n${rows.join('\n')}\n`;
+}
+
+export function getBackupManifestReport(): BackupManifestReport {
+  const collections: BackupManifestReport['collections'] = [
+    { path: 'users/{userId}', entity: 'userProfile', backupPriority: 'CRITICAL' },
+    { path: 'users/{userId}/private/{docId}', entity: 'privateUserInfo', backupPriority: 'CRITICAL' },
+    { path: 'matches/{matchId}', entity: 'matchRecord', backupPriority: 'CRITICAL' },
+    { path: 'swipes/{swipeId}', entity: 'swipeInteraction', backupPriority: 'HIGH' },
+    { path: 'blocks/{blockId}', entity: 'userBlock', backupPriority: 'CRITICAL' },
+    { path: 'chatSessions/{sessionId}', entity: 'chatSession', backupPriority: 'HIGH' },
+    { path: 'chatSessions/{sessionId}/messages/{messageId}', entity: 'chatMessage', backupPriority: 'HIGH' },
+    { path: 'circles/{circleId}', entity: 'circleCommunity', backupPriority: 'HIGH' },
+    { path: 'verificationRequests/{requestId}', entity: 'verificationRequest', backupPriority: 'CRITICAL' },
+    { path: 'verificationHistory/{userId}/events/{eventId}', entity: 'verificationHistory', backupPriority: 'HIGH' },
+    { path: 'reports/{reportId}', entity: 'userReport', backupPriority: 'CRITICAL' },
+    { path: 'moderationQueue/{flagId}', entity: 'moderationFlag', backupPriority: 'CRITICAL' },
+    { path: 'moderationAppeals/{appealId}', entity: 'moderationAppeal', backupPriority: 'HIGH' },
+    { path: 'moderationDecisions/{decisionId}', entity: 'moderationDecisionLog', backupPriority: 'CRITICAL' },
+    { path: 'supportTickets/{ticketId}', entity: 'supportTicket', backupPriority: 'HIGH' },
+    { path: 'notifications/{userId}/items/{itemId}', entity: 'notificationItem', backupPriority: 'OPERATIONAL' },
+    { path: 'notificationPreferences/{userId}', entity: 'notificationPreference', backupPriority: 'OPERATIONAL' },
+    { path: 'adminAuditLogs/{logId}', entity: 'adminAuditLog', backupPriority: 'CRITICAL' },
+    { path: 'adminSettings/{docId}', entity: 'adminSettings', backupPriority: 'HIGH' },
+    { path: 'analyticsDaily/{dateKey}', entity: 'analyticsDaily', backupPriority: 'OPERATIONAL' },
+  ];
+
+  return {
+    generatedAt: Date.now(),
+    migrationVersion: 'stage5-v5.0.0',
+    projectId: resolveProjectId(),
+    databaseId: resolveDatabaseId(),
+    collectionsCount: collections.length,
+    collections,
+    safeguards: {
+      pitrRecommended: true,
+      scheduledExportDocPath: 'docs/BACKUP_AND_DISASTER_RECOVERY.md',
+      rulesTestSuite: 'firestore.rules.test.ts',
+      excludesSecrets: true,
+    },
+  };
 }
 
 export async function getDetailedSystemHealth(): Promise<SystemHealthReport> {
